@@ -25,6 +25,11 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import type { Level, BeatObstacle } from "@shared/schema";
 import { AudioEngine } from "@/lib/audioEngine";
+import {
+  DEFAULT_BOSS_VISUAL, drawBoss, loadBossVisual, storeBossVisual,
+  type AngryEffect, type ArmorStyle, type BossBodyShape, type BossVisual,
+  type EyeType, type HeadGear, type MouthType,
+} from "@/lib/bossArt";
 
 // ── Obstacle types ──────────────────────────────────────────────────────────
 type ObType = "beam" | "pulse" | "laser";
@@ -967,45 +972,7 @@ const DEFAULT_BOSS_CONFIG: BossConfig = {
 };
 
 // ── Boss Visual Types ──────────────────────────────────────────────────────
-type EyeType = "single" | "double" | "slit" | "compound" | "hollow";
-type ArmorStyle = "none" | "plates" | "spikes" | "shell";
-type BossBodyShape = "circle" | "hexagon" | "diamond" | "star";
-
-type BossVisual = {
-  eyeType: EyeType;
-  bodyColor: string;
-  eyeColor: string;
-  armorStyle: ArmorStyle;
-  bodyShape: BossBodyShape;
-  bossScale: number; // 0.7 - 1.4
-};
-
-const DEFAULT_BOSS_VISUAL: BossVisual = {
-  eyeType: "double",
-  bodyColor: "#FF0055",
-  eyeColor: "#FFFF00",
-  armorStyle: "plates",
-  bodyShape: "circle",
-  bossScale: 1.0,
-};
-
-const BOSS_VISUALS_KEY = "neonbeats_boss_visuals";
 const BOSS_CONFIGS_KEY = "neonbeats_boss_configs";
-
-function loadBossVisual(levelId: number): BossVisual {
-  try {
-    const map = JSON.parse(localStorage.getItem(BOSS_VISUALS_KEY) || "{}");
-    return map[levelId] ?? { ...DEFAULT_BOSS_VISUAL };
-  } catch { return { ...DEFAULT_BOSS_VISUAL }; }
-}
-
-function storeBossVisual(levelId: number, v: BossVisual) {
-  try {
-    const map = JSON.parse(localStorage.getItem(BOSS_VISUALS_KEY) || "{}");
-    map[levelId] = v;
-    localStorage.setItem(BOSS_VISUALS_KEY, JSON.stringify(map));
-  } catch {}
-}
 
 function loadBossConfig(levelId: number): BossConfig {
   try {
@@ -1023,139 +990,32 @@ function storeBossConfig(levelId: number, c: BossConfig) {
 }
 
 // ── Boss Visual Preview Canvas ────────────────────────────────────────────
-function BossVisualPreview({ visual }: { visual: BossVisual }) {
+function BossVisualPreview({ visual, angry }: { visual: BossVisual; angry: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const W = canvas.width, H = canvas.height;
-    const cx = W / 2, cy = H / 2;
-    const r = 62 * visual.bossScale;
-
-    ctx.clearRect(0, 0, W, H);
-
-    // Outer glow halo
-    const grd = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r * 2.2);
-    grd.addColorStop(0, visual.bodyColor + "33");
-    grd.addColorStop(1, "transparent");
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, W, H);
-
-    // Draw body shape
-    ctx.save();
-    ctx.beginPath();
-    if (visual.bodyShape === "circle") {
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    } else if (visual.bodyShape === "hexagon") {
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
-        i === 0 ? ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r)
-                : ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-      }
-      ctx.closePath();
-    } else if (visual.bodyShape === "diamond") {
-      ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.75, cy);
-      ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r * 0.75, cy);
-      ctx.closePath();
-    } else if (visual.bodyShape === "star") {
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-        const rad = i % 2 === 0 ? r : r * 0.45;
-        i === 0 ? ctx.moveTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad)
-                : ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
-      }
-      ctx.closePath();
-    }
-    ctx.fillStyle = visual.bodyColor + "25";
-    ctx.fill();
-    ctx.strokeStyle = visual.bodyColor;
-    ctx.lineWidth = 3;
-    ctx.shadowColor = visual.bodyColor;
-    ctx.shadowBlur = 22;
-    ctx.stroke();
-    ctx.restore();
-
-    // Armor
-    ctx.save();
-    ctx.shadowColor = visual.bodyColor;
-    ctx.shadowBlur = 10;
-    if (visual.armorStyle === "plates") {
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const px = cx + Math.cos(a) * r * 0.82, py = cy + Math.sin(a) * r * 0.82;
-        ctx.beginPath(); ctx.arc(px, py, r * 0.13, 0, Math.PI * 2);
-        ctx.fillStyle = visual.bodyColor + "BB"; ctx.fill();
-      }
-    } else if (visual.armorStyle === "spikes") {
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-        ctx.lineTo(cx + Math.cos(a) * (r + 18 * visual.bossScale), cy + Math.sin(a) * (r + 18 * visual.bossScale));
-        ctx.strokeStyle = visual.bodyColor; ctx.lineWidth = 3.5; ctx.stroke();
-      }
-    } else if (visual.armorStyle === "shell") {
-      ctx.beginPath(); ctx.arc(cx, cy, r + 9 * visual.bossScale, 0, Math.PI * 2);
-      ctx.strokeStyle = visual.bodyColor + "66"; ctx.lineWidth = 5;
-      ctx.setLineDash([14, 8]); ctx.stroke(); ctx.setLineDash([]);
-    }
-    ctx.restore();
-
-    // Eyes
-    ctx.save();
-    ctx.shadowColor = visual.eyeColor;
-    ctx.shadowBlur = 18;
-    const eyeY = cy - r * 0.1;
-    if (visual.eyeType === "single") {
-      ctx.beginPath(); ctx.arc(cx, eyeY, r * 0.2, 0, Math.PI * 2);
-      ctx.fillStyle = visual.eyeColor; ctx.fill();
-      // Pupil
-      ctx.beginPath(); ctx.arc(cx, eyeY, r * 0.08, 0, Math.PI * 2);
-      ctx.fillStyle = "#000"; ctx.fill();
-    } else if (visual.eyeType === "double") {
-      [-1, 1].forEach(side => {
-        ctx.beginPath(); ctx.arc(cx + side * r * 0.3, eyeY, r * 0.16, 0, Math.PI * 2);
-        ctx.fillStyle = visual.eyeColor; ctx.fill();
-        ctx.beginPath(); ctx.arc(cx + side * r * 0.3, eyeY, r * 0.07, 0, Math.PI * 2);
-        ctx.fillStyle = "#000"; ctx.fill();
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    let frame = 0, raf = 0;
+    const draw = () => {
+      frame++;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawBoss(ctx, visual, {
+        x: canvas.width / 2, y: canvas.height / 2 + 14, phase: angry ? 3 : 0, flash: false,
+        eyeOpen: angry ? 0.95 : 0.6, mouthOpen: angry ? 0.85 : 0.05 + Math.max(0, Math.sin(frame * 0.03)) * 0.3,
+        bodyScale: 1, angle: frame * 0.012, frame,
+        lookX: canvas.width / 2 + Math.cos(frame * 0.02) * 200, lookY: canvas.height,
       });
-    } else if (visual.eyeType === "slit") {
-      [-1, 1].forEach(side => {
-        ctx.beginPath();
-        ctx.ellipse(cx + side * r * 0.28, eyeY, r * 0.07, r * 0.22, 0, 0, Math.PI * 2);
-        ctx.fillStyle = visual.eyeColor; ctx.fill();
-        // Slit pupil
-        ctx.beginPath();
-        ctx.ellipse(cx + side * r * 0.28, eyeY, r * 0.025, r * 0.18, 0, 0, Math.PI * 2);
-        ctx.fillStyle = "#000"; ctx.fill();
-      });
-    } else if (visual.eyeType === "compound") {
-      const pts = [
-        [cx - r*0.3, cy - r*0.28], [cx, cy - r*0.32], [cx + r*0.3, cy - r*0.28],
-        [cx - r*0.15, cy + r*0.05], [cx + r*0.15, cy + r*0.05],
-      ];
-      pts.forEach(([ex, ey]) => {
-        ctx.beginPath(); ctx.arc(ex, ey, r * 0.09, 0, Math.PI * 2);
-        ctx.fillStyle = visual.eyeColor; ctx.fill();
-        ctx.beginPath(); ctx.arc(ex, ey, r * 0.04, 0, Math.PI * 2);
-        ctx.fillStyle = "#000"; ctx.fill();
-      });
-    } else if (visual.eyeType === "hollow") {
-      [-1, 1].forEach(side => {
-        ctx.beginPath(); ctx.arc(cx + side * r * 0.3, eyeY, r * 0.19, 0, Math.PI * 2);
-        ctx.strokeStyle = visual.eyeColor; ctx.lineWidth = 3; ctx.stroke();
-        ctx.beginPath(); ctx.arc(cx + side * r * 0.3, eyeY, r * 0.07, 0, Math.PI * 2);
-        ctx.fillStyle = visual.eyeColor; ctx.fill();
-      });
-    }
-    ctx.restore();
-  }, [visual]);
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [visual, angry]);
 
   return (
-    <canvas ref={canvasRef} width={200} height={200}
+    <canvas ref={canvasRef} width={320} height={320} style={{ width: 260, height: 260 }}
+      data-testid="canvas-boss-preview"
       className="rounded-2xl border border-white/10 bg-black/70 mx-auto block" />
   );
 }
@@ -1192,6 +1052,7 @@ function BossDesignPanel({ levels, queryClient, toast }: {
   const [config, setConfig] = useState<BossConfig>(DEFAULT_BOSS_CONFIG);
   const [visual, setVisual] = useState<BossVisual>(DEFAULT_BOSS_VISUAL);
   const [saving, setSaving] = useState(false);
+  const [previewAngry, setPreviewAngry] = useState(false);
 
   // Load visual + config from localStorage when boss changes
   useEffect(() => {
@@ -1228,9 +1089,39 @@ function BossDesignPanel({ levels, queryClient, toast }: {
 
   const saveVisual = () => {
     if (!selected) return;
-    storeBossVisual(selected.id, visual);
+    try { storeBossVisual(selected.id, visual); }
+    catch { toast({ title: "Could not save on this device", variant: "destructive" }); return; }
     toast({ title: "Boss appearance saved!", description: `Visual design for "${selected.name}" stored.` });
   };
+
+  const toggleAngry = (id: AngryEffect) =>
+    setV("angry", visual.angry.includes(id) ? visual.angry.filter(a => a !== id) : [...visual.angry, id]);
+
+  const MOUTH_TYPES: { id: MouthType; label: string }[] = [
+    { id: "none",   label: "No mouth" },
+    { id: "smile",  label: "Smile" },
+    { id: "zigzag", label: "Zigzag" },
+    { id: "fangs",  label: "Fangs" },
+    { id: "teeth",  label: "Teeth" },
+  ];
+
+  const HEAD_GEAR: { id: HeadGear; label: string }[] = [
+    { id: "none",  label: "Nothing" },
+    { id: "horns", label: "Horns" },
+    { id: "crown", label: "Crown" },
+  ];
+
+  const ANGRY_EFFECTS: { id: AngryEffect; label: string }[] = [
+    { id: "colour", label: "Changes colour" },
+    { id: "bigger", label: "Gets bigger" },
+    { id: "spikes", label: "Grows spikes" },
+    { id: "shake",  label: "Shakes" },
+  ];
+
+  const choice = (on: boolean) => cn(
+    "py-2.5 px-1 rounded-lg text-xs font-bold border transition-all leading-tight",
+    on ? "border-cyan-400/60 bg-cyan-400/15 text-cyan-300" : "border-white/10 text-white/40 hover:border-white/25"
+  );
 
   const EYE_TYPES: { id: EyeType; label: string; desc: string }[] = [
     { id: "single",   label: "Cyclops",   desc: "One large central eye" },
@@ -1311,7 +1202,11 @@ function BossDesignPanel({ levels, queryClient, toast }: {
                 <div className="space-y-5">
                   {/* Live preview */}
                   <div className="flex flex-col items-center gap-2 p-4 rounded-2xl border border-white/8 bg-black/40">
-                    <BossVisualPreview visual={visual} />
+                    <BossVisualPreview visual={visual} angry={previewAngry} />
+                    <div className="grid grid-cols-2 gap-2 w-64">
+                      <button data-testid="btn-preview-calm"  onClick={() => setPreviewAngry(false)} className={choice(!previewAngry)}>Calm</button>
+                      <button data-testid="btn-preview-angry" onClick={() => setPreviewAngry(true)}  className={choice(previewAngry)}>Angry</button>
+                    </div>
                     <p className="text-[10px] font-bold uppercase tracking-widest text-white/30">{selected.name} — Live Preview</p>
                   </div>
 
@@ -1352,6 +1247,47 @@ function BossDesignPanel({ levels, queryClient, toast }: {
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Mouth */}
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Mouth</label>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {MOUTH_TYPES.map(m => (
+                        <button key={m.id} data-testid={`btn-mouth-${m.id}`} onClick={() => setV("mouth", m.id)}
+                          className={choice(visual.mouth === m.id)}>{m.label}</button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Head */}
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">On Its Head</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {HEAD_GEAR.map(h => (
+                        <button key={h.id} data-testid={`btn-head-${h.id}`} onClick={() => setV("headGear", h.id)}
+                          className={choice(visual.headGear === h.id)}>{h.label}</button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Angry */}
+                  <div className="space-y-2">
+                    <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">When It Gets Angry (pick as many as you like)</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {ANGRY_EFFECTS.map(a => (
+                        <button key={a.id} data-testid={`btn-angry-${a.id}`} aria-pressed={visual.angry.includes(a.id)}
+                          onClick={() => { toggleAngry(a.id); setPreviewAngry(true); }}
+                          className={choice(visual.angry.includes(a.id))}>{a.label}</button>
+                      ))}
+                    </div>
+                    {visual.angry.includes("colour") && (
+                      <label className="flex items-center gap-3 text-xs text-white/50">
+                        <input type="color" value={visual.angryColor} onChange={e => { setV("angryColor", e.target.value); setPreviewAngry(true); }}
+                          className="w-10 h-10 rounded-lg border-2 border-white/20 cursor-pointer bg-transparent" />
+                        Angry colour
+                      </label>
+                    )}
                   </div>
 
                   {/* Armor */}

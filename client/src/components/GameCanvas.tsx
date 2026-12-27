@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { BeatObstacle } from "@shared/schema";
+import { DEFAULT_BOSS_VISUAL, bossColour, bossRadius, drawBoss, loadBossVisual, type BossVisual } from "@/lib/bossArt";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
 
 export type ShapeType = "square" | "triangle" | "pentagon" | "circle";
@@ -83,14 +84,7 @@ const ABILITY_ICON: Record<ShapeType, React.ElementType> = {
 };
 
 // ── Boss visual (from Creator Studio localStorage) ──────────────────────────
-const BOSS_VISUALS_KEY = "neonbeats_boss_visuals";
 const BOSS_CONFIGS_KEY = "neonbeats_boss_configs";
-type BossVisual = { eyeType: string; bodyColor: string; eyeColor: string; armorStyle: string; bodyShape: string; bossScale: number; };
-const DEFAULT_BOSS_VISUAL: BossVisual = { eyeType:"double", bodyColor:"#FF0055", eyeColor:"#FFFF00", armorStyle:"plates", bodyShape:"circle", bossScale:1.0 };
-function loadBossVisualById(id: number): BossVisual {
-  try { const m = JSON.parse(localStorage.getItem(BOSS_VISUALS_KEY)||"{}"); return m[id] ?? { ...DEFAULT_BOSS_VISUAL }; }
-  catch { return { ...DEFAULT_BOSS_VISUAL }; }
-}
 type BossConfig = { phaseCycles: number; beamDensity: number; pulseDensity: number; laserDensity: number; attackSpeed: number };
 const DEFAULT_BOSS_CONFIG: BossConfig = { phaseCycles: 2, beamDensity: 5, pulseDensity: 5, laserDensity: 5, attackSpeed: 1.5 };
 function loadBossConfigById(id: number): BossConfig {
@@ -98,26 +92,6 @@ function loadBossConfigById(id: number): BossConfig {
     const m = JSON.parse(localStorage.getItem(BOSS_CONFIGS_KEY) || "{}");
     return { ...DEFAULT_BOSS_CONFIG, ...(m[id] || {}) };
   } catch { return { ...DEFAULT_BOSS_CONFIG }; }
-}
-
-function traceBossShape(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, shape: string) {
-  ctx.beginPath();
-  if (shape === "hexagon") {
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3 - Math.PI / 6;
-      i === 0 ? ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
-    }
-    ctx.closePath();
-  } else if (shape === "diamond") {
-    ctx.moveTo(x, y-r); ctx.lineTo(x+r*.75, y); ctx.lineTo(x, y+r); ctx.lineTo(x-r*.75, y); ctx.closePath();
-  } else if (shape === "star") {
-    for (let i = 0; i < 10; i++) {
-      const a = i * Math.PI / 5 - Math.PI / 2;
-      const rr = i % 2 === 0 ? r : r * .45;
-      i === 0 ? ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) : ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-    }
-    ctx.closePath();
-  } else ctx.arc(x, y, r, 0, Math.PI * 2);
 }
 
 export type RemotePlayerState = {
@@ -498,7 +472,7 @@ export function GameCanvas({
       const playerCount = playerCountRef.current;
       // Re-read boss visual every frame so Creator Studio edits appear immediately
       const bossVisual: BossVisual = (isBoss && levelId)
-        ? loadBossVisualById(levelId)
+        ? loadBossVisual(levelId)
         : { ...DEFAULT_BOSS_VISUAL };
       const bossConfig = (isBoss && levelId) ? loadBossConfigById(levelId) : DEFAULT_BOSS_CONFIG;
       const hasCustomBossBeatmap = isBoss && (beatmapRef2.current?.length ?? 0) > 0;
@@ -730,7 +704,7 @@ export function GameCanvas({
         // ── Bolt → boss collision ──
         [...ab.bolts, ...(playerCount===2 ? ab2.current.bolts : [])].forEach(b => {
           if (b.life <= 0) return;
-          if (Math.hypot(b.x - boss.x, b.y - boss.y) < 55) {
+          if (Math.hypot(b.x - boss.x, b.y - boss.y) < bossRadius(bossVisual, 1, boss.phase) * 0.9) {
             boss.hp = Math.max(0, boss.hp - 12);
             boss.flashTimer = 20;
             b.life = 0;
@@ -946,12 +920,9 @@ export function GameCanvas({
       if (bossEnt) {
         const bx = bossEnt.x, by = bossEnt.y;
         const hpPct = bossEnt.hp / bossEnt.maxHp;
-        const bvColor = bossVisual.bodyColor;
-        // Creator colour is authoritative in every phase; phase only changes
-        // expression and attack intensity, never the authored identity.
-        const bossCol = bossEnt.flashTimer > 0 ? "#FFFFFF" : bvColor;
-        const sc = bossEnt.bodyScale;
-        const BOSS_R = 62 * sc * (bossVisual.bossScale ?? 1.0);
+        // The colour only changes when angry if the boss was designed that way.
+        const bossCol = bossEnt.flashTimer > 0 ? "#FFFFFF" : bossColour(bossVisual, bossEnt.phase);
+        const BOSS_R = bossRadius(bossVisual, bossEnt.bodyScale, bossEnt.phase);
         const fc = frameCount.current;
 
         // ── Death particles ──
@@ -992,156 +963,12 @@ export function GameCanvas({
             ctx.restore();
           }
 
-          // ── Body: large circle with glow ──
-          const bodyPulse = 0.88 + Math.sin(fc * 0.06) * 0.08;
-          ctx.save();
-          // outer glow ring
-          ctx.beginPath(); ctx.arc(bx, by, BOSS_R + 14, 0, Math.PI*2);
-          ctx.strokeStyle = bossCol; ctx.lineWidth = 2;
-          ctx.globalAlpha = 0.22 * bodyPulse;
-          ctx.shadowBlur = 28; ctx.shadowColor = bossCol; ctx.stroke();
-          // body fill — use the shape selected in Creator Studio
-          traceBossShape(ctx, bx, by, BOSS_R, bossVisual.bodyShape);
-          const bodyGrad = ctx.createRadialGradient(bx, by - BOSS_R*0.2, BOSS_R*0.1, bx, by, BOSS_R);
-          const dark = bossEnt.flashTimer > 0 ? "#ffffff" : "#080814";
-          const mid  = bossEnt.flashTimer > 0 ? "#ffffff" : `${bvColor}66`;
-          bodyGrad.addColorStop(0, mid); bodyGrad.addColorStop(1, dark);
-          ctx.fillStyle = bodyGrad; ctx.globalAlpha = 0.95;
-          ctx.shadowBlur = 40; ctx.shadowColor = bossCol; ctx.fill();
-          // body border
-          traceBossShape(ctx, bx, by, BOSS_R, bossVisual.bodyShape);
-          ctx.strokeStyle = bossCol; ctx.lineWidth = 3.5; ctx.globalAlpha = bodyPulse;
-          ctx.shadowBlur = 30; ctx.shadowColor = bossCol; ctx.stroke();
-          ctx.restore();
-
-          // ── Creator armor design ──
-          if (bossVisual.armorStyle === "spikes" || (bossVisual.armorStyle === "none" && bossEnt.phase >= 2)) {
-            const spikeCount = bossVisual.armorStyle === "spikes" ? 8 : 6 + bossEnt.phase * 2;
-            ctx.save();
-            for (let i = 0; i < spikeCount; i++) {
-              const a = bossEnt.angle + (i / spikeCount) * Math.PI * 2;
-              const sx = bx + Math.cos(a) * (BOSS_R + 24);
-              const sy = by + Math.sin(a) * (BOSS_R + 24);
-              ctx.beginPath(); ctx.arc(sx, sy, 5, 0, Math.PI*2);
-              ctx.fillStyle = bossCol; ctx.globalAlpha = 0.5 + Math.sin(fc*0.1+i)*0.3;
-              ctx.shadowBlur = 12; ctx.shadowColor = bossCol; ctx.fill();
-            }
-            ctx.restore();
-          }
-          if (bossVisual.armorStyle === "plates") {
-            ctx.save(); ctx.fillStyle = bossCol; ctx.globalAlpha = .6; ctx.shadowBlur = 10; ctx.shadowColor = bossCol;
-            for (let i = 0; i < 6; i++) {
-              const a = i * Math.PI / 3 + bossEnt.angle;
-              ctx.beginPath(); ctx.arc(bx + Math.cos(a)*BOSS_R*.82, by + Math.sin(a)*BOSS_R*.82, BOSS_R*.12, 0, Math.PI*2); ctx.fill();
-            }
-            ctx.restore();
-          } else if (bossVisual.armorStyle === "shell") {
-            ctx.save(); ctx.beginPath(); ctx.arc(bx, by, BOSS_R+9, 0, Math.PI*2);
-            ctx.strokeStyle = bossCol; ctx.globalAlpha = .55; ctx.lineWidth = 5; ctx.setLineDash([14,8]); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
-          }
-
-          // ── EYES ──
-          const eyeOffX = BOSS_R * 0.32, eyeOffY = BOSS_R * 0.1;
-          const eyeW = BOSS_R * 0.28, eyeH = BOSS_R * 0.28 * bossEnt.eyeOpen;
-          const eyePositions: { x: number; y: number }[] =
-            bossVisual.eyeType === "single"
-              ? [{ x: bx, y: by - eyeOffY * 0.5 }]
-              : bossVisual.eyeType === "compound"
-              ? [
-                  { x: bx - eyeOffX * 1.1, y: by - eyeOffY * 0.7 },
-                  { x: bx,                  y: by - eyeOffY * 1.2 },
-                  { x: bx + eyeOffX * 1.1, y: by - eyeOffY * 0.7 },
-                  { x: bx - eyeOffX * 0.6, y: by + eyeOffY * 0.6 },
-                  { x: bx + eyeOffX * 0.6, y: by + eyeOffY * 0.6 },
-                ]
-              : [
-                  { x: bx - eyeOffX, y: by - eyeOffY },
-                  { x: bx + eyeOffX, y: by - eyeOffY },
-                ];
-
-          // Brow anger lines (phase 1+)
-          if (bossEnt.phase >= 1) {
-            ctx.save(); ctx.strokeStyle = bossCol; ctx.lineWidth = 3; ctx.globalAlpha = 0.7;
-            ctx.shadowBlur = 8; ctx.shadowColor = bossCol;
-            const browSlant = bossEnt.phase * 4;
-            ctx.beginPath(); ctx.moveTo(eyePositions[0].x - eyeW*0.7, eyePositions[0].y - eyeH*0.8 - browSlant);
-            ctx.lineTo(eyePositions[0].x + eyeW*0.7, eyePositions[0].y - eyeH*0.8 + browSlant); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(eyePositions[1].x - eyeW*0.7, eyePositions[1].y - eyeH*0.8 - browSlant);
-            ctx.lineTo(eyePositions[1].x + eyeW*0.7, eyePositions[1].y - eyeH*0.8 + browSlant); ctx.stroke();
-            ctx.restore();
-          }
-
-          eyePositions.forEach((ep, ei) => {
-            ctx.save();
-            // White of eye
-            ctx.beginPath();
-            ctx.ellipse(ep.x, ep.y, eyeW, Math.max(2, eyeH), 0, 0, Math.PI*2);
-            ctx.fillStyle = bossEnt.flashTimer>0 ? "#FF0055" : "#FFFFFF";
-            ctx.globalAlpha = 0.95; ctx.shadowBlur = 10; ctx.shadowColor = "#FFFFFF";
-            if (bossVisual.eyeType === "hollow") {
-              ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = Math.max(2, eyeW * .18); ctx.stroke();
-            } else {
-              ctx.fill();
-            }
-            // Iris
-            const irisR = Math.max(1, eyeW * 0.45 * bossEnt.eyeOpen);
-            const playerAngle = Math.atan2(p1.current.y - ep.y, p1.current.x - ep.x);
-            const pupilDist = eyeW * 0.22;
-            const px2 = ep.x + Math.cos(playerAngle) * pupilDist;
-            const py2 = ep.y + Math.sin(playerAngle) * Math.min(pupilDist, eyeH * 0.5);
-            ctx.beginPath();
-            if (bossVisual.eyeType === "slit") ctx.ellipse(px2, py2, irisR * .42, irisR, 0, 0, Math.PI * 2);
-            else ctx.arc(px2, py2, irisR, 0, Math.PI*2);
-            ctx.fillStyle = bossVisual.eyeColor; ctx.globalAlpha = 0.9;
-            ctx.shadowBlur = 15; ctx.shadowColor = bossCol; ctx.fill();
-            // Pupil
-            ctx.beginPath();
-            if (bossVisual.eyeType === "slit") ctx.ellipse(px2, py2, irisR * .12, irisR * .72, 0, 0, Math.PI * 2);
-            else ctx.arc(px2, py2, irisR * 0.5, 0, Math.PI*2);
-            ctx.fillStyle = "#000011"; ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.fill();
-            // Shine dot
-            ctx.beginPath(); ctx.arc(px2 - irisR*0.25, py2 - irisR*0.25, irisR*0.18, 0, Math.PI*2);
-            ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha = 0.8; ctx.fill();
-            ctx.restore();
+          // ── Body, eyes, mouth and extras (shared with the boss maker) ──
+          drawBoss(ctx, bossVisual, {
+            x: bx, y: by, phase: bossEnt.phase, flash: bossEnt.flashTimer > 0,
+            eyeOpen: bossEnt.eyeOpen, mouthOpen: bossEnt.mouthOpen, bodyScale: bossEnt.bodyScale,
+            angle: bossEnt.angle, frame: fc, lookX: p1.current.x, lookY: p1.current.y,
           });
-
-          // ── MOUTH ──
-          const mouthY = by + BOSS_R * 0.38;
-          const mouthW = BOSS_R * 0.55;
-          const openAmt = bossEnt.mouthOpen;
-          ctx.save();
-          ctx.strokeStyle = bossEnt.flashTimer>0 ? "#FF0055" : bossCol;
-          ctx.lineWidth = 3.5; ctx.lineCap = "round";
-          ctx.shadowBlur = 12; ctx.shadowColor = bossCol;
-          if (openAmt < 0.12) {
-            // Smug slight smile
-            ctx.beginPath();
-            ctx.moveTo(bx - mouthW*0.5, mouthY + 2);
-            ctx.quadraticCurveTo(bx, mouthY - 8 + openAmt*20, bx + mouthW*0.5, mouthY + 2);
-            ctx.globalAlpha = 0.85; ctx.stroke();
-          } else if (openAmt < 0.4) {
-            // Frown
-            ctx.beginPath();
-            ctx.moveTo(bx - mouthW*0.5, mouthY - 4);
-            ctx.quadraticCurveTo(bx, mouthY + 10 + openAmt*18, bx + mouthW*0.5, mouthY - 4);
-            ctx.globalAlpha = 0.85; ctx.stroke();
-          } else {
-            // Open roar / scream
-            const mH = BOSS_R * 0.22 * openAmt;
-            ctx.beginPath();
-            ctx.ellipse(bx, mouthY, mouthW*0.5, mH, 0, 0, Math.PI*2);
-            ctx.fillStyle = "#000011"; ctx.globalAlpha = 0.9; ctx.fill();
-            ctx.strokeStyle = bossEnt.flashTimer>0?"#FF0055":bossCol; ctx.globalAlpha = 0.9;
-            ctx.stroke();
-            // Teeth hint
-            const toothW = mouthW * 0.14;
-            for (let t = -2; t <= 2; t++) {
-              ctx.beginPath(); ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha = 0.75;
-              ctx.rect(bx + t * toothW * 1.1 - toothW/2, mouthY - mH + 1, toothW * 0.85, mH * 0.45);
-              ctx.fill();
-            }
-          }
-          ctx.restore();
 
           // ── HP BAR ──
           const barW = Math.min(W * 0.65, 340), barH = 12;
