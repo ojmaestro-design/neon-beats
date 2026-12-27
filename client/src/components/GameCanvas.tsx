@@ -416,6 +416,10 @@ export function GameCanvas({
     const W = canvas.width, H = canvas.height;
     const BASE_SPEED = 5;
     const PLAYER_SIZE = 18;
+    // Dash length: 10 frames at 4x speed = 200px. Protection lasts longer than
+    // the dash itself, so there is a moment to react after landing.
+    const DASH_FRAMES = 10;
+    const DASH_SAFE_FRAMES = 24;
     const hardMode = difficulty === "Hardcore" || difficulty === "Insane";
 
     const spawnRate = hardMode ? 22 : 48;
@@ -536,9 +540,9 @@ export function GameCanvas({
       // ── Dash (P1) ──
       const dashP1 = keysP1.current.has("ShiftLeft") || keysP1.current.has("ShiftRight") || touchDash.current;
       if (dashP1 && !ab.isDashing) {
-        ab.isDashing = true; ab.dashTimer = 18;
+        ab.isDashing = true; ab.dashTimer = DASH_FRAMES;
         ab.dashVx = mx1 || p.vx || 1; ab.dashVy = my1 || p.vy || 0;
-        p.invulnerable = Math.max(p.invulnerable, 18);
+        p.invulnerable = Math.max(p.invulnerable, DASH_SAFE_FRAMES);
         keysP1.current.delete("ShiftLeft"); keysP1.current.delete("ShiftRight");
         if (touchDash.current) { touchDash.current = false; }
       }
@@ -548,9 +552,9 @@ export function GameCanvas({
       if (playerCount === 2) {
         const dashP2 = keysP2.current.has("Enter") || keysP2.current.has("NumpadEnter");
         if (dashP2 && !ab2r.isDashing) {
-          ab2r.isDashing = true; ab2r.dashTimer = 18;
+          ab2r.isDashing = true; ab2r.dashTimer = DASH_FRAMES;
           ab2r.dashVx = mx2 || p2r.vx || 1; ab2r.dashVy = my2 || p2r.vy || 0;
-          p2r.invulnerable = Math.max(p2r.invulnerable, 18);
+          p2r.invulnerable = Math.max(p2r.invulnerable, DASH_SAFE_FRAMES);
           keysP2.current.delete("Enter"); keysP2.current.delete("NumpadEnter");
         }
         if (ab2r.isDashing) { ab2r.dashTimer--; if (ab2r.dashTimer<=0) ab2r.isDashing=false; }
