@@ -1,0 +1,98 @@
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Neon Cyberpunk Palette */
+  --background: 220 40% 5%;
+  --foreground: 180 100% 90%;
+  
+  --primary: 320 100% 55%; /* Hot Pink */
+  --primary-foreground: 320 100% 95%;
+  
+  --secondary: 180 100% 50%; /* Cyan */
+  --secondary-foreground: 180 100% 10%;
+  
+  --muted: 220 30% 15%;
+  --muted-foreground: 220 20% 60%;
+  
+  --accent: 280 100% 60%; /* Purple */
+  --accent-foreground: 280 100% 95%;
+  
+  --destructive: 0 100% 60%;
+  --destructive-foreground: 0 0% 100%;
+
+  --border: 220 30% 20%;
+  --input: 220 30% 20%;
+  --ring: 320 100% 55%;
+  
+  --radius: 0.5rem;
+  
+  --font-display: 'Orbitron', sans-serif;
+  --font-body: 'Rajdhani', sans-serif;
+}
+
+@layer base {
+  html {
+    overscroll-behavior: none;
+  }
+  body {
+    @apply bg-background text-foreground selection:bg-primary selection:text-white;
+    font-family: var(--font-body);
+    overflow-x: hidden;
+    overscroll-behavior: none;
+  }
+  
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    @apply tracking-wider uppercase;
+  }
+}
+
+@layer components {
+  .neon-text {
+    text-shadow: 0 0 10px theme('colors.primary.DEFAULT'), 0 0 20px theme('colors.primary.DEFAULT');
+  }
+  
+  .neon-border {
+    box-shadow: 0 0 10px theme('colors.secondary.DEFAULT'), inset 0 0 10px theme('colors.secondary.DEFAULT');
+  }
+
+  .game-container {
+    @apply fixed inset-0 flex flex-col items-center justify-center bg-black;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: hsl(var(--background));
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted));
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--primary));
+}
+
+/* CRT Scanline effect */
+.scanlines {
+  background: linear-gradient(
+    to bottom,
+    rgba(255,255,255,0),
+    rgba(255,255,255,0) 50%,
+    rgba(0,0,0,0.2) 50%,
+    rgba(0,0,0,0.2)
+  );
+  background-size: 100% 4px;
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0.15;
+}

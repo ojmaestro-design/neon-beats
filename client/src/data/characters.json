@@ -1,0 +1,72 @@
+[
+  {
+    "id": 1,
+    "name": "Cyan",
+    "shape": "square",
+    "isDlc": false,
+    "stats": "{\"speed\":1,\"dash\":1}"
+  },
+  {
+    "id": 2,
+    "name": "Blaze",
+    "shape": "triangle",
+    "isDlc": false,
+    "stats": "{\"speed\":1.2,\"dash\":0.8}"
+  },
+  {
+    "id": 3,
+    "name": "Volt",
+    "shape": "pentagon",
+    "isDlc": false,
+    "stats": "{\"speed\":0.9,\"dash\":1.1}"
+  },
+  {
+    "id": 4,
+    "name": "Orbit",
+    "shape": "circle",
+    "isDlc": false,
+    "stats": "{\"speed\":1.1,\"dash\":0.9}"
+  },
+  {
+    "id": 5,
+    "name": "Hex",
+    "shape": "hexagon",
+    "isDlc": true,
+    "stats": "{\"speed\":0.8,\"dash\":1.5}"
+  },
+  {
+    "id": 6,
+    "name": "Nova",
+    "shape": "star",
+    "isDlc": true,
+    "stats": "{\"speed\":1.5,\"dash\":0.7}"
+  },
+  {
+    "id": 7,
+    "name": "Vex",
+    "shape": "cross",
+    "isDlc": true,
+    "stats": "{\"speed\":1,\"dash\":1.2}"
+  },
+  {
+    "id": 8,
+    "name": "Gem",
+    "shape": "diamond",
+    "isDlc": true,
+    "stats": "{\"speed\":1.3,\"dash\":1.3}"
+  },
+  {
+    "id": 9,
+    "name": "Octo",
+    "shape": "octagon",
+    "isDlc": true,
+    "stats": "{\"speed\":0.7,\"dash\":2}"
+  },
+  {
+    "id": 10,
+    "name": "Luna",
+    "shape": "crescent",
+    "isDlc": true,
+    "stats": "{\"speed\":1.4,\"dash\":1}"
+  }
+]
