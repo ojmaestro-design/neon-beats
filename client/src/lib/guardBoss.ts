@@ -64,13 +64,46 @@ export function drawGuard(
   const bolt = (cx: number, top: number, w: number, h: number) =>
     poly(([[0.62, 0], [0.05, 0.56], [0.44, 0.56], [0.3, 1], [0.95, 0.38], [0.56, 0.38], [0.86, 0]] as Pt[]).map(([a, b]): Pt => [cx + (a - 0.5) * w, top + b * h]), c.shock, c.shock + "66", 6);
 
+  /** A jagged fork of electricity that tapers to a point and keeps changing shape. */
+  const fork = (x0: number, y0: number, angle: number, len: number, seed: number) => {
+    const tick = Math.floor(frame / 7), rnd = (n: number) => { const v = Math.sin((seed + tick * 3.7) * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const ux = Math.cos(angle), uy = Math.sin(angle), steps = 5, a: Pt[] = [], b: Pt[] = [];
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps, side = i === 0 ? 0 : (i % 2 ? 1 : -1) * (14 + rnd(i) * 12), w = 12 * (1 - t) + 2;
+      const px = x0 + ux * len * t - uy * side, py = y0 + uy * len * t + ux * side;
+      a.push([px - uy * w, py + ux * w]); b.unshift([px + uy * w, py - ux * w]);
+    }
+    poly([...a, [x0 + ux * len, y0 + uy * len], ...b], c.shock, c.shock + "77", 4);
+    // one thinner branch splitting off
+    const from = a[2], ba = angle + (rnd(9) > 0.5 ? 0.75 : -0.75), bl = len * 0.42;
+    line([from, [from[0] + Math.cos(ba + 0.4) * bl * 0.5, from[1] + Math.sin(ba + 0.4) * bl * 0.5], [from[0] + Math.cos(ba) * bl, from[1] + Math.sin(ba) * bl]], c.shock, 4);
+  };
+  /** Glass dome over the head: see-through, with shine down one side. */
+  const glass = () => {
+    curve("M 392 330 C 386 166 452 92 540 92 C 628 92 694 166 688 330 Z", c.line, c.line + "1F", 7);
+  };
+  const shine = () => {
+    ctx.save(); ctx.globalAlpha = 0.55; ctx.lineCap = "round";
+    curve("M 412 262 C 418 206 440 160 474 132", "#FFFFFF", null, 8); curve("M 410 300 L 411 288", "#FFFFFF", null, 8);
+    ctx.globalAlpha = 0.25; curve("M 670 280 C 668 230 652 184 628 154", "#FFFFFF", null, 5); ctx.restore();
+  };
+  /** The siren on top of the dome. It sits low and dark until phase 2. */
+  const siren = (on: boolean) => {
+    const col = on ? c.eye : c.line, top = on ? 14 : 44;
+    curve(`M 494 96 L 494 ${top + 50} C 500 ${top} 580 ${top} 586 ${top + 50} L 586 96 Z`, col, on ? "#5A2A00" : c.dark, on ? 7 : 6);
+    const y0 = on ? 40 : 54, h = on ? 44 : 32;
+    poly([[514, y0], [566, y0], [566, y0 + 12], [547, y0 + 12], [547, y0 + h], [533, y0 + h], [533, y0 + 12], [514, y0 + 12]], on ? "#FFFFFF" : c.alarm, on ? "#FFE0B0" : c.alarm + "88", 3);
+    box(478, 90, 124, 20, 8, c.line, c.panel);
+  };
+
   const L = 301, R = 779; // middle of each arm
 
   if (phase === 1) {
     // Shock baton
     lively(() => {
-      for (const y0 of [1115, 1205, 1295]) for (const d of [-1, 1])
-        line([[L + 62 * d, y0], [L + 98 * d, y0 - 30], [L + 118 * d, y0 + 18], [L + 154 * d, y0 - 24], [L + 190 * d, y0 + 26]], c.shock, 6);
+      ([[1090, -0.5, 150], [1160, -0.12, 185], [1235, 0.18, 165], [1310, 0.55, 150]] as [number, number, number][]).forEach(([y0, a, len], i) => {
+        fork(L + 52, y0, a, len, i + 1); fork(L - 52, y0, Math.PI - a, len, i + 11);
+      });
       bolt(L, 1368, 120, 190);
     });
     box(L - 58, 900, 116, 460, 18, c.line, metal(900, 1360));
@@ -130,16 +163,18 @@ export function drawGuard(
     });
     ctx.save(); ctx.globalAlpha = 0.5; curve("M 464 556 C 474 528 496 512 520 508", "#FFFFFF"); ctx.restore();
 
-    // Hood, cap and head
-    curve("M 398 330 C 398 200 456 116 540 116 C 624 116 682 200 682 330 Z", c.line, metal(110, 330));
-    curve("M 428 330 C 424 230 470 176 540 176 C 610 176 656 230 652 330 L 604 372 L 476 372 Z", c.line, c.dark);
-    curve("M 446 168 C 446 74 494 36 540 36 C 586 36 634 74 634 168 Z", c.line, metal(30, 170));
-    curve("M 420 170 C 440 138 640 138 660 170 C 640 190 440 190 420 170 Z", c.line, c.panel);
-    poly([[498, 62], [582, 62], [582, 84], [552, 84], [552, 126], [528, 126], [528, 84], [498, 84]], c.alarm, c.alarm + "88", 5);
-    oval(540, 160, 16, 15, c.shock, c.dark, 5);
-    both([[462, 206], [488, 214], [488, 236], [526, 246], [520, 272], [462, 262]], c.eye, c.eye, 4);
-    curve("M 466 346 C 474 296 508 284 540 284 C 572 284 606 296 614 346 Z", c.line, "#FFFFFF");
-    for (const tx of [503, 540, 577]) line([[tx, tx === 540 ? 286 : 292], [tx, 344]], c.line, 5);
+    // Glass dome with the guard inside, wearing his hat
+    glass();
+    curve("M 446 330 L 448 236 C 456 190 624 190 632 236 L 634 330 L 598 372 L 482 372 Z", c.line, c.dark);
+    both([[470, 236], [492, 243], [492, 260], [526, 270], [520, 292], [470, 284]], c.eye, c.eye, 4);
+    curve("M 474 354 C 480 314 510 304 540 304 C 570 304 600 314 606 354 Z", c.line, "#FFFFFF", 5);
+    for (const tx of [507, 540, 573]) line([[tx, tx === 540 ? 306 : 311], [tx, 352]], c.line, 5);
+    curve("M 460 206 L 444 164 C 462 130 504 130 540 120 C 576 130 618 130 636 164 L 620 206 Z", c.line, c.panel); // hat
+    curve("M 456 192 C 500 180 580 180 624 192 L 626 214 C 580 202 500 202 454 214 Z", c.line, c.line + "88", 4);     // band
+    curve("M 450 212 C 490 200 590 200 630 212 C 606 240 474 240 450 212 Z", c.line, c.dark);                         // peak
+    burst(540, 162, 20, c.shock, 6);
+    shine();
+    siren(false);
   } else {
     // Overcharged baton
     lively(() => {
@@ -208,16 +243,16 @@ export function drawGuard(
       ctx.shadowColor = c.eye; ctx.shadowBlur = 30; ctx.fillStyle = g; ctx.fill(path(d ? mirror(beam) : beam)); ctx.shadowBlur = 0;
       ctx.restore();
     }
-    // Hood and face
-    curve("M 398 330 C 398 196 456 104 540 104 C 624 104 682 196 682 330 Z", c.line, metal(100, 330));
+    // The same glass dome, now cracked, and the furious face
+    glass();
     curve("M 428 330 C 424 220 470 154 540 154 C 610 154 656 220 652 330 Z", c.line, c.dark);
-    curve("M 494 108 L 494 66 C 500 14 580 14 586 66 L 586 108 Z", c.eye, "#5A2A00", 7);
-    poly([[514, 48], [566, 48], [566, 62], [548, 62], [548, 94], [532, 94], [532, 62], [514, 62]], "#FFFFFF", "#FFE0B0", 3);
-    box(478, 102, 124, 20, 8, c.line, c.panel);
     both([[456, 200], [522, 240], [508, 256], [464, 246]], c.eye, c.eye, 4);
     const mouth: Pt[] = [[448, 306], [462, 270], [488, 268], [504, 284], [522, 270], [558, 270], [576, 284], [592, 268], [618, 270], [632, 306], [606, 318], [578, 306], [558, 322], [522, 322], [502, 306], [474, 318]];
     poly(mouth, c.line, "#FFFFFF", 5);
     ctx.save(); ctx.clip(path(mouth)); for (let tx = 460; tx <= 620; tx += 16) line([[tx, 262], [tx, 326]], c.line, 4); ctx.restore();
+    shine();
+    line([[640, 128], [648, 166], [634, 188], [660, 214], [652, 246]], "#FFFFFF", 4); line([[634, 188], [612, 196]], "#FFFFFF", 4);
+    siren(true);
   }
   ctx.restore();
 }
