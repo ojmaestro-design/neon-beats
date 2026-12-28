@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { BeatObstacle } from "@shared/schema";
 import { DEFAULT_BOSS_VISUAL, bossColour, bossRadius, drawBoss, loadBossVisual, type BossVisual } from "@/lib/bossArt";
-import { drawGuardMoving, GUARD_LEVEL_ID, guardDome, loadGuardMoves, makeGuardSprites } from "@/lib/guardBoss";
+import {
+  batonAngle, batonGap, drawBaton, drawBatonWarning, drawGuardMoving, GUARD_LEVEL_ID, GUARD_ROUTINE,
+  guardAway, guardDome, loadGuardMoves, makeBatonSprites, makeBatonSweep, makeGuardSprites,
+} from "@/lib/guardBoss";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
 
 export type ShapeType = "square" | "triangle" | "pentagon" | "circle";
@@ -415,9 +418,10 @@ export function GameCanvas({
     const guardMoves = loadGuardMoves();
     const guardH = Math.min(H * guardMoves.size / 100, W * 0.95);
     const guardSprites = isGuard ? makeGuardSprites(1, guardH) : null;
-    const RING_BEATS = 8;      // one siren ring every 8 beats
+    const sweep = makeBatonSweep(W, H);
+    const batonSprites = isGuard ? makeBatonSprites(sweep) : null;
     const RING_WARN_BEATS = 2; // his chest lights up this long before each one
-    let lastRing = 0;
+    let ringsFired = 0;
     if (isGuard) { p1.current.y = H * 0.84; p2.current.y = H * 0.84; }
 
     // ── Boss init ──
@@ -621,9 +625,11 @@ export function GameCanvas({
       if (boss && isGuard) {
         boss.x = W / 2 + Math.sin(frameCount.current * 0.008) * Math.min(W * 0.028 * guardMoves.walk, Math.max(0, W / 2 - guardH * 0.22));
         boss.y = guardH * 0.5 + 12 + Math.sin(frameCount.current * 0.035) * 7;
-        const ring = Math.floor(beatPosRef.current / RING_BEATS);
-        if (ring > lastRing) {
-          lastRing = ring;
+        boss.y -= guardAway(beatPosRef.current) * guardH * 1.15;
+        const loops = Math.floor(beatPosRef.current / GUARD_ROUTINE.length), inLoop = beatPosRef.current % GUARD_ROUTINE.length;
+        const ringsDue = loops * GUARD_ROUTINE.rings.length + GUARD_ROUTINE.rings.filter(b => inLoop >= b).length;
+        if (ringsDue > ringsFired) {
+          ringsFired = ringsDue;
           const dome = guardDome(1, boss.x, boss.y, guardH);
           obstacles.current.push({ id: ++obsIdCounter.current, type:"pulse", x:dome.x, y:dome.y, radius:dome.r, maxRadius:Math.hypot(W, H), growth:guardMoves.rings, warning:0, siren:true });
         }
@@ -825,11 +831,27 @@ export function GameCanvas({
       // ── Draw the Prison Guard (behind his own rings) ──
       if (boss && guardSprites) {
         drawGuardMoving(ctx, guardSprites, { x: boss.x, y: boss.y, height: guardH, tick: frameCount.current, beat: beatPosRef.current, moves: guardMoves });
-        const warn = (beatPosRef.current % RING_BEATS) - (RING_BEATS - RING_WARN_BEATS);
+        const inLoop = beatPosRef.current % GUARD_ROUTINE.length;
+        const nextRing = GUARD_ROUTINE.rings.find(b => b > inLoop) ?? Infinity;
+        const warn = RING_WARN_BEATS - (nextRing - inLoop);
         if (warn > 0) {
           const t = warn / RING_WARN_BEATS, dome = guardDome(1, boss.x, boss.y, guardH);
           ctx.save(); ctx.strokeStyle = "#FF7AC4"; ctx.shadowColor = "#FF2D95"; ctx.shadowBlur = 24; ctx.globalAlpha = 0.25 + t * 0.75;
           ctx.lineWidth = 3 + t * 5; ctx.beginPath(); ctx.arc(dome.x, dome.y, dome.r * (2.4 - t * 1.3), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
+      }
+
+      // ── Baton sweep: warning, then a giant swing to dash through ──
+      if (batonSprites) {
+        drawBatonWarning(ctx, beatPosRef.current, W, H);
+        const angle = batonAngle(sweep, beatPosRef.current);
+        if (angle !== null) {
+          drawBaton(ctx, sweep, batonSprites, angle, frameCount.current);
+          for (const pl of playerCount === 2 ? [p, p2r] : [p]) {
+            if (pl.invulnerable > 0 || batonGap(sweep, angle, pl.x, pl.y, PLAYER_SIZE) > 0) continue;
+            if (!isTraining) { (pl === p ? onHitRef.current : onP2HitRef.current)?.(); pl.hitFlash = 40; }
+            pl.invulnerable = 60;
+          }
         }
       }
 

@@ -294,7 +294,8 @@ export const GUARD_LEVEL_ID = 5;
 
 /** How he moves. Set in Creator Studio under Boss Design. */
 export type GuardMoves = { size: number; rings: number; arms: number; legs: number; walk: number };
-export const DEFAULT_GUARD_MOVES: GuardMoves = { size: 72, rings: 3.6, arms: 5, legs: 5, walk: 5 };
+// The designer's own slider choices, 28 Dec 2026
+export const DEFAULT_GUARD_MOVES: GuardMoves = { size: 70, rings: 5, arms: 5, legs: 8, walk: 5 };
 /** Lowest and highest each setting can go, so the level always stays playable. */
 export const GUARD_MOVE_LIMITS: Record<keyof GuardMoves, [number, number]> = {
   size: [45, 80], rings: [2, 6], arms: [0, 10], legs: [0, 10], walk: [0, 10],
@@ -373,4 +374,104 @@ export function drawGuardMoving(
 export function guardDome(phase: 1 | 2, x: number, y: number, height: number) {
   const d = GUARD_DOME[phase], k = height / 1600;
   return { x: x + (d.x - 540) * k, y: y + (d.y - 800) * k, r: d.r * k };
+}
+
+// ── Riot baton sweep ────────────────────────────────────────────────────────
+/** His routine, counted in beats of the music. It repeats for the whole fight. */
+export const GUARD_ROUTINE = {
+  length: 40,
+  rings: [8, 16],         // siren rings go off here
+  leave: 20, gone: 24,    // jumps up off the screen
+  warn: 24,               // triangles light up here, then every 2 beats
+  swing: 30, swung: 36,   // the baton crosses the screen
+  back: 40,               // landed again
+};
+
+const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
+
+/** How far off the top of the screen he is: 0 = standing there, 1 = gone. */
+export function guardAway(beat: number) {
+  const b = beat % GUARD_ROUTINE.length, r = GUARD_ROUTINE;
+  return b < r.leave ? 0 : b < r.swung ? smooth((b - r.leave) / (r.gone - r.leave)) : 1 - smooth((b - r.swung) / (r.back - r.swung));
+}
+
+const SHOULDER_Y = 330, ELBOW_Y = 900, ARM_X = 301, ARM_REACH = 1560 - SHOULDER_Y;
+export type BatonSweep = { px: number; py: number; reach: number; scale: number; wide: number };
+
+/** The giant arm hangs from a point above the screen and reaches every corner of the floor. */
+export function makeBatonSweep(W: number, H: number): BatonSweep {
+  const py = -H * 0.6, reach = Math.hypot(W / 2, H - py), scale = reach / ARM_REACH;
+  return { px: W / 2, py, reach, scale, wide: Math.atan2(W / 2 + 190 * scale, -py) };
+}
+/** Swing angle at this beat, or null when he isn't swinging. Negative = left side. */
+export function batonAngle(s: BatonSweep, beat: number): number | null {
+  const t = (beat % GUARD_ROUTINE.length - GUARD_ROUTINE.swing) / (GUARD_ROUTINE.swung - GUARD_ROUTINE.swing);
+  return t < 0 || t >= 1 ? null : s.wide * (2 * (t * 0.6 + smooth(t) * 0.4) - 1);
+}
+/** Gap between a player and the swinging arm: negative once it is touching them. */
+export function batonGap(s: BatonSweep, angle: number, x: number, y: number, size: number) {
+  const dx = x - s.px, dy = y - s.py, along = dx * Math.sin(angle) + dy * Math.cos(angle);
+  if (along > s.reach + size) return Infinity;
+  const half = along < (ELBOW_Y - SHOULDER_Y) * s.scale ? 108 : 62; // arm, then the thinner baton
+  return Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) - half * s.scale - size;
+}
+
+export function makeBatonSprites(s: BatonSweep) {
+  const height = s.scale * 1600;
+  const piece = (part: Part, frame: number) => {
+    const [x0, y0, x1, y1] = PART_BOX[part], cv = document.createElement("canvas");
+    cv.width = Math.ceil((x1 - x0) * s.scale); cv.height = Math.ceil((y1 - y0) * s.scale);
+    drawGuard(cv.getContext("2d")!, 1, { x: (540 - x0) * s.scale, y: (800 - y0) * s.scale, height, frame, part });
+    return cv;
+  };
+  return { arm: piece("armL", 0), baton: [0, 1, 2, 3, 4].map(i => piece("limbL", i * TICKS)) };
+}
+
+export function drawBaton(ctx: CanvasRenderingContext2D, s: BatonSweep, sprites: ReturnType<typeof makeBatonSprites>, angle: number, tick: number) {
+  ctx.save(); ctx.translate(s.px, s.py);
+  // Swoosh trailing behind it
+  for (const [back, alpha] of [[0.2, 0.07], [0.12, 0.1], [0.06, 0.14]]) {
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, s.reach, Math.PI / 2 - angle, Math.PI / 2 - angle + back); ctx.closePath();
+    ctx.fillStyle = `rgba(255,225,77,${alpha})`; ctx.fill();
+  }
+  ctx.rotate(-angle);
+  const put = (img: HTMLCanvasElement, part: Part) => ctx.drawImage(img, (PART_BOX[part][0] - ARM_X) * s.scale, (PART_BOX[part][1] - SHOULDER_Y) * s.scale);
+  put(sprites.baton[Math.floor(tick / TICKS) % sprites.baton.length], "limbL");
+  put(sprites.arm, "armL");
+  ctx.restore();
+}
+
+/** The designer's warning: three triangles, and three curved arrows showing the way it will swing. */
+export function drawBatonWarning(ctx: CanvasRenderingContext2D, beat: number, W: number, H: number) {
+  const b = beat % GUARD_ROUTINE.length - GUARD_ROUTINE.warn, lead = GUARD_ROUTINE.swing - GUARD_ROUTINE.warn;
+  if (b < 0 || b > lead + 1) return;
+  const fade = b > lead ? 1 - (b - lead) : Math.min(1, b * 2), size = Math.min(W * 0.17, H * 0.2);
+  ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.shadowBlur = 0;
+
+  // Arrows sweep in from left to right while the triangles count down
+  const grow = smooth(b / (lead * 0.7));
+  [0.46, 0.64, 0.82].forEach((h, row) => {
+    const x0 = W * (0.12 - row * 0.03), x1 = W * (0.88 + row * 0.03), y0 = H * h, dip = H * 0.13;
+    const at = (t: number): Pt => [x0 + (x1 - x0) * t, y0 + dip * 4 * t * (1 - t) * 0.9];
+    for (const [w, a] of [[18, 0.12], [7, 0.75]]) {
+      ctx.beginPath(); for (let i = 0; i <= 24; i++) { const [x, y] = at(grow * i / 24); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      const [ex, ey] = at(grow), [bx, by] = at(Math.max(0, grow - 0.03)), dir = Math.atan2(ey - by, ex - bx), head = size * 0.28;
+      if (grow > 0.05) for (const d of [2.5, -2.5]) { ctx.moveTo(ex + Math.cos(dir + d) * head, ey + Math.sin(dir + d) * head); ctx.lineTo(ex, ey); }
+      ctx.globalAlpha = a * fade; ctx.lineWidth = w; ctx.strokeStyle = "#FF2D95"; ctx.stroke();
+    }
+  });
+
+  for (let i = 0; i < 3; i++) {
+    const lit = b >= i * 2, pop = lit ? 1 + 0.25 * Math.max(0, 1 - (b - i * 2)) : 1; // jumps as it lights
+    const cx = W * (0.28 + i * 0.22), cy = H * 0.27, s = size * 0.5 * pop;
+    ctx.globalAlpha = fade * (lit ? 1 : 0.3);
+    ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s * 1.1, cy + s * 0.85); ctx.lineTo(cx - s * 1.1, cy + s * 0.85); ctx.closePath();
+    ctx.fillStyle = lit ? "#FFE14D" : "#1A1606"; ctx.fill();
+    ctx.lineWidth = 16; ctx.strokeStyle = lit ? "rgba(255,225,77,0.25)" : "transparent"; ctx.stroke();
+    ctx.lineWidth = 5; ctx.strokeStyle = "#FFE14D"; ctx.stroke();
+    ctx.fillStyle = lit ? "#1A0A12" : "#FFE14D";
+    ctx.beginPath(); ctx.roundRect(cx - s * 0.11, cy - s * 0.35, s * 0.22, s * 0.62, s * 0.06); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy + s * 0.52, s * 0.13, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
 }
