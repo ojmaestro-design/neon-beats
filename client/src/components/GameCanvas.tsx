@@ -3,7 +3,8 @@ import type { BeatObstacle } from "@shared/schema";
 import { DEFAULT_BOSS_VISUAL, bossColour, bossRadius, drawBoss, loadBossVisual, type BossVisual } from "@/lib/bossArt";
 import {
   batonAngle, batonGap, drawBaton, drawBatonWarning, drawGuardMoving, GUARD_LEVEL_ID, GUARD_ROUTINE,
-  guardAway, guardDome, loadGuardMoves, makeBatonSprites, makeBatonSweep, makeGuardSprites,
+  drawPunch, drawPunchTarget, drawTrap, guardAway, guardDome, loadGuardMoves, makeBatonSprites, makeBatonSweep,
+  makeFistSprites, makeGuardSprites, pickPunch, PUNCH_WARN, punchWave, TRAP_BEATS, type Punch, type Trap,
 } from "@/lib/guardBoss";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
 
@@ -422,6 +423,9 @@ export function GameCanvas({
     const batonSprites = isGuard ? makeBatonSprites(sweep) : null;
     const RING_WARN_BEATS = 2; // his chest lights up this long before each one
     let ringsFired = 0;
+    const fistSprites = isGuard ? makeFistSprites(W, H) : null;
+    let punches: Punch[] = [];
+    let traps: Trap<{ x: number; y: number; invulnerable: number; hitFlash: number }>[] = [];
     if (isGuard) { p1.current.y = H * 0.84; p2.current.y = H * 0.84; }
 
     // ── Boss init ──
@@ -461,6 +465,8 @@ export function GameCanvas({
       const c = SHAPE_CONFIG[shp];
       if (ab.cooldown > 0 || ab.isActive) return;
       onAbilityUsed?.();
+      // Any ability breaks the Prison Guard's closing ring
+      traps.forEach(t => { if (t.player === p && t.freed === null) { t.freed = beatPosRef.current; p.invulnerable = Math.max(p.invulnerable, 45); } });
       if (shp === "square") {
         // 5s invincibility
         ab.isActive = true; ab.activeTimer = 5*60; ab.cooldown = c.cooldownMax;
@@ -853,6 +859,36 @@ export function GameCanvas({
             pl.invulnerable = 60;
           }
         }
+      }
+
+      // ── Shockwave fist: three punches, and a closing ring if you are caught ──
+      if (fistSprites) {
+        const beat = beatPosRef.current, loopStart = Math.floor(beat / GUARD_ROUTINE.length) * GUARD_ROUTINE.length;
+        for (const b of GUARD_ROUTINE.punches) {
+          const at = loopStart + b;
+          if (beat >= at - PUNCH_WARN && beat < at && !punches.some(q => q.at === at)) {
+            // With two players he takes turns
+            const aim = playerCount === 2 && p2HealthRef.current > 0 && (p1HealthRef.current <= 0 || punches.length % 2) ? p2r : p;
+            punches.push(pickPunch(aim.x, aim.y, punches, W, H, at));
+          }
+        }
+        if (punches.length && beat > punches[punches.length - 1].at + PUNCH_WARN + 1) punches = [];
+        punches.forEach(q => drawPunchTarget(ctx, q, beat, W, H));
+        punches.forEach(q => drawPunch(ctx, q, fistSprites, beat, W, H));
+
+        for (const pl of playerCount === 2 ? [p, p2r] : [p]) {
+          const caught = punches.some(q => { const wave = punchWave(q, beat, W, H); return wave > 0 && Math.hypot(pl.x - q.x, pl.y - q.y) < wave + PLAYER_SIZE * 0.5; });
+          if (caught && pl.invulnerable <= 0 && !traps.some(t => t.player === pl)) traps.push({ player: pl, start: beat, freed: null });
+        }
+        traps = traps.filter(t => {
+          const pl = t.player, first = pl === p;
+          drawTrap(ctx, pl.x, pl.y, t.start, t.freed, beat, `USE ${(first ? cfg : cfg2).abilityName}!`, W, H);
+          if (t.freed !== null) return beat - t.freed < 1.5;
+          if (beat - t.start < TRAP_BEATS) return true;
+          if (!isTraining) { (first ? onHitRef.current : onP2HitRef.current)?.(); pl.hitFlash = 40; }
+          pl.invulnerable = 60;
+          return false;
+        });
       }
 
       // ── Draw & update obstacles ──

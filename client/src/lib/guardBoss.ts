@@ -379,12 +379,13 @@ export function guardDome(phase: 1 | 2, x: number, y: number, height: number) {
 // ── Riot baton sweep ────────────────────────────────────────────────────────
 /** His routine, counted in beats of the music. It repeats for the whole fight. */
 export const GUARD_ROUTINE = {
-  length: 40,
-  rings: [8, 16],         // siren rings go off here
-  leave: 20, gone: 24,    // jumps up off the screen
-  warn: 24,               // triangles light up here, then every 2 beats
-  swing: 30, swung: 36,   // the baton crosses the screen
-  back: 40,               // landed again
+  length: 80,
+  rings: [8, 16, 48],     // siren rings go off here
+  // Times he jumps up off the screen, and when he has landed again
+  trips: [{ leave: 20, gone: 24, land: 36, back: 40 }, { leave: 52, gone: 56, land: 71, back: 75 }],
+  warn: 24,               // baton: triangles light up here, then every 2 beats
+  swing: 30, swung: 36,   // baton: crosses the screen
+  punches: [60, 64, 68],  // fist: hits the ground here
 };
 
 const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
@@ -392,7 +393,8 @@ const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c 
 /** How far off the top of the screen he is: 0 = standing there, 1 = gone. */
 export function guardAway(beat: number) {
   const b = beat % GUARD_ROUTINE.length, r = GUARD_ROUTINE;
-  return b < r.leave ? 0 : b < r.swung ? smooth((b - r.leave) / (r.gone - r.leave)) : 1 - smooth((b - r.swung) / (r.back - r.swung));
+  const t = r.trips.find(trip => b >= trip.leave && b < trip.back);
+  return !t ? 0 : b < t.land ? smooth((b - t.leave) / (t.gone - t.leave)) : 1 - smooth((b - t.land) / (t.back - t.land));
 }
 
 const SHOULDER_Y = 330, ELBOW_Y = 900, ARM_X = 301, ARM_REACH = 1560 - SHOULDER_Y;
@@ -473,5 +475,99 @@ export function drawBatonWarning(ctx: CanvasRenderingContext2D, beat: number, W:
     ctx.beginPath(); ctx.roundRect(cx - s * 0.11, cy - s * 0.35, s * 0.22, s * 0.62, s * 0.06); ctx.fill();
     ctx.beginPath(); ctx.arc(cx, cy + s * 0.52, s * 0.13, 0, Math.PI * 2); ctx.fill();
   }
+  ctx.restore();
+}
+
+// ── Shockwave fist ──────────────────────────────────────────────────────────
+/** Three punches in three spots. Get caught and a siren ring closes in on you. */
+export const PUNCH_WARN = 4;  // beats the target shows before the fist lands
+const PUNCH_WAVE = 0.9;       // beats the shockwave takes to spread
+export const TRAP_BEATS = 6;  // beats to use your ability before the ring closes
+export type Punch = { x: number; y: number; at: number };
+export type Trap<P> = { player: P; start: number; freed: number | null };
+
+export const punchRadius = (W: number, H: number) => Math.min(W * 0.26, H * 0.25);
+
+/** Aim at the player, but always somewhere new. */
+export function pickPunch(px: number, py: number, earlier: Punch[], W: number, H: number, at: number): Punch {
+  const R = punchRadius(W, H), inX = (x: number) => Math.max(R * 0.7, Math.min(W - R * 0.7, x)), inY = (y: number) => Math.max(H * 0.3, Math.min(H - R * 0.6, y));
+  const isNew = (x: number, y: number) => earlier.every(e => Math.hypot(e.x - x, e.y - y) > R * 1.1);
+  let best = { x: inX(px), y: inY(py) };
+  // Taken already? Step outwards until there is a fresh spot as near the player as possible.
+  for (let step = 1; step <= 12 && !isNew(best.x, best.y); step++) for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6, x = inX(px + Math.cos(a) * step * R * 0.3), y = inY(py + Math.sin(a) * step * R * 0.3);
+    if (isNew(x, y)) { best = { x, y }; break; }
+  }
+  return { ...best, at };
+}
+
+/** Size of the shockwave at this beat: 0 when there isn't one. */
+export function punchWave(p: Punch, beat: number, W: number, H: number) {
+  const t = (beat - p.at) / PUNCH_WAVE;
+  return t < 0 || t > 1 ? 0 : punchRadius(W, H) * (0.5 + 0.5 * smooth(t));
+}
+
+export function makeFistSprites(W: number, H: number) {
+  const scale = punchRadius(W, H) / 190, height = scale * 1600;
+  const piece = (part: Part, frame: number) => {
+    const [x0, y0, x1, y1] = PART_BOX[part], cv = document.createElement("canvas");
+    cv.width = Math.ceil((x1 - x0) * scale); cv.height = Math.ceil((y1 - y0) * scale);
+    drawGuard(cv.getContext("2d")!, 1, { x: (540 - x0) * scale, y: (800 - y0) * scale, height, frame, part });
+    return cv;
+  };
+  return { scale, arm: piece("armR", 0), fist: piece("limbR", 0) };
+}
+
+export function drawPunchTarget(ctx: CanvasRenderingContext2D, p: Punch, beat: number, W: number, H: number) {
+  const t = 1 - (p.at - beat) / PUNCH_WARN, R = punchRadius(W, H);
+  if (t < 0 || t > 1) return;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.shadowBlur = 0;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = `rgba(255,45,149,${0.08 + t * 0.14})`; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = "#FFE14D"; ctx.setLineDash([18, 12]); ctx.lineDashOffset = -beat * 14; ctx.stroke(); ctx.setLineDash([]);
+  // The filled circle grows: when it reaches the edge, the fist lands
+  ctx.beginPath(); ctx.arc(0, 0, R * t, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,225,77,0.16)"; ctx.fill(); ctx.lineWidth = 3; ctx.stroke();
+  const s = R * 0.3; // the same warning triangle as the baton
+  ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 1.1, s * 0.85); ctx.lineTo(-s * 1.1, s * 0.85); ctx.closePath(); ctx.lineJoin = "round"; ctx.fillStyle = "#FFE14D"; ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#1A0A12"; ctx.fillRect(-s * 0.11, -s * 0.35, s * 0.22, s * 0.62);
+  ctx.beginPath(); ctx.arc(0, s * 0.55, s * 0.13, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+export function drawPunch(ctx: CanvasRenderingContext2D, p: Punch, sprites: ReturnType<typeof makeFistSprites>, beat: number, W: number, H: number) {
+  const b = beat - p.at, k = sprites.scale, R = punchRadius(W, H);
+  if (b < -0.6 || b > 2.4) return;
+  ctx.save(); ctx.lineCap = "round"; ctx.shadowBlur = 0;
+  if (b >= 0) { // cracks in the ground, then the shockwave
+    const fade = Math.max(0, 1 - b / 2.4), wave = punchWave(p, beat, W, H);
+    ctx.globalAlpha = fade; ctx.strokeStyle = "#FFE14D"; ctx.lineWidth = 4; ctx.beginPath();
+    for (let i = 0; i < 9; i++) {
+      const a = i * Math.PI * 2 / 9 + p.at, bend = i % 2 ? 0.16 : -0.16;
+      ctx.moveTo(p.x + Math.cos(a) * R * 0.3, p.y + Math.sin(a) * R * 0.3);
+      ctx.lineTo(p.x + Math.cos(a + bend) * R * 0.6, p.y + Math.sin(a + bend) * R * 0.6); ctx.lineTo(p.x + Math.cos(a) * R * 0.88, p.y + Math.sin(a) * R * 0.88);
+    }
+    ctx.stroke(); ctx.globalAlpha = 1;
+    if (wave) for (const [w, col] of [[40, "rgba(255,225,77,0.18)"], [16, "#FFE14D"], [5, "#FFFFFF"]] as const) {
+      ctx.beginPath(); ctx.arc(p.x, p.y, wave, 0, Math.PI * 2); ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
+    }
+  }
+  // Falls fast, rests for a moment, then pulls back up
+  const up = b < 0 ? (b / 0.6) ** 2 : smooth((b - 1.2) / 1.2), lift = up * (p.y + 1320 * k);
+  const put = (img: HTMLCanvasElement, part: Part) => ctx.drawImage(img, p.x + (PART_BOX[part][0] - 779) * k, p.y - lift + (PART_BOX[part][1] - 1270) * k);
+  put(sprites.fist, "limbR"); put(sprites.arm, "armR");
+  ctx.restore();
+}
+
+/** The siren ring closing in on someone who was caught, or bursting when they break free. */
+export function drawTrap(ctx: CanvasRenderingContext2D, x: number, y: number, start: number, freed: number | null, beat: number, message: string, W: number, H: number) {
+  const t = Math.min(1, ((freed ?? beat) - start) / TRAP_BEATS), near = 30, far = Math.min(W, H) * 0.42;
+  let radius = near + (far - near) * (1 - t), col = "#FF2D95", pale = "#FFD1E9", alpha = 1;
+  if (freed !== null) { const out = beat - freed; radius += out * far * 0.6; alpha = Math.max(0, 1 - out / 1.5); col = "#FFD700"; pale = "#FFFFFF"; }
+  ctx.save(); ctx.shadowBlur = 0; ctx.globalAlpha = alpha; ctx.strokeStyle = col;
+  for (const [w, a] of [[30, 0.12], [18, 0.25], [9, 1]]) { ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.globalAlpha = alpha * a; ctx.lineWidth = w; ctx.stroke(); }
+  ctx.globalAlpha = alpha; ctx.lineWidth = 2.5; ctx.strokeStyle = pale; ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.stroke();
+  const label = freed === null ? message : "FREE!", size = Math.max(16, Math.min(30, W * 0.026));
+  ctx.font = `900 ${size}px Orbitron, sans-serif`; ctx.textAlign = "center"; ctx.lineJoin = "round";
+  const half = ctx.measureText(label).width / 2 + 12, tx = Math.max(half, Math.min(W - half, x)), ty = y > H * 0.3 ? y - 48 : y + 66;
+  ctx.lineWidth = 7; ctx.strokeStyle = "#05060C"; ctx.strokeText(label, tx, ty); ctx.fillStyle = freed === null ? "#FFFFFF" : "#FFD700"; ctx.fillText(label, tx, ty);
   ctx.restore();
 }
