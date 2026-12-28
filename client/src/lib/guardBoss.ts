@@ -89,10 +89,10 @@ export function drawGuard(
   };
   /** The siren on top of the dome. It sits low and dark until phase 2. */
   const siren = (on: boolean) => {
-    const col = on ? c.eye : c.line, top = on ? 14 : 44;
-    curve(`M 494 96 L 494 ${top + 50} C 500 ${top} 580 ${top} 586 ${top + 50} L 586 96 Z`, col, on ? "#5A2A00" : c.dark, on ? 7 : 6);
+    const col = on ? c.eye : c.line, top = on ? 14 : 26;
+    curve(`M 494 96 L 494 ${top + 46} C 498 ${top} 582 ${top} 586 ${top + 46} L 586 96 Z`, col, on ? "#5A2A00" : c.dark, on ? 7 : 6);
     const y0 = on ? 40 : 54, h = on ? 44 : 32;
-    poly([[514, y0], [566, y0], [566, y0 + 12], [547, y0 + 12], [547, y0 + h], [533, y0 + h], [533, y0 + 12], [514, y0 + 12]], on ? "#FFFFFF" : c.alarm, on ? "#FFE0B0" : c.alarm + "88", 3);
+    poly([[518, y0], [562, y0], [562, y0 + 12], [547, y0 + 12], [547, y0 + h], [533, y0 + h], [533, y0 + 12], [518, y0 + 12]], on ? "#FFFFFF" : c.alarm, on ? "#FFE0B0" : c.alarm + "88", 3);
     box(478, 90, 124, 20, 8, c.line, c.panel);
   };
 
@@ -172,7 +172,7 @@ export function drawGuard(
     curve("M 460 206 L 444 164 C 462 130 504 130 540 120 C 576 130 618 130 636 164 L 620 206 Z", c.line, c.panel); // hat
     curve("M 456 192 C 500 180 580 180 624 192 L 626 214 C 580 202 500 202 454 214 Z", c.line, c.line + "88", 4);     // band
     curve("M 450 212 C 490 200 590 200 630 212 C 606 240 474 240 450 212 Z", c.line, c.dark);                         // peak
-    burst(540, 162, 20, c.shock, 6);
+    burst(540, 164, 24, c.shock, 5);
     shine();
     siren(false);
   } else {
