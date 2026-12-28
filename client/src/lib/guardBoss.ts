@@ -379,7 +379,7 @@ export function guardDome(phase: 1 | 2, x: number, y: number, height: number) {
 // ── Riot baton sweep ────────────────────────────────────────────────────────
 /** His routine, counted in beats of the music. It repeats for the whole fight. */
 export const GUARD_ROUTINE = {
-  length: 108,
+  length: 126,
   rings: [8, 16, 48],     // siren rings go off here
   // Times he jumps up off the screen, and when he has landed again
   trips: [{ leave: 20, gone: 24, land: 36, back: 40 }, { leave: 52, gone: 56, land: 67, back: 71 }],
@@ -387,14 +387,24 @@ export const GUARD_ROUTINE = {
   swing: 30, swung: 36,   // baton: crosses the screen
   punches: [60, 62.5, 65],  // fist: hits the ground here
   // Cameras: slide out, follow you, lock on just before each shot, then slide away
-  cameras: { enter: 71, ready: 74, lock: 2, shots: [88, 101], beam: 1.5, leave: 103, gone: 106 },
+  cameras: { enter: 71, ready: 74, lock: 2, shots: [86, 97, 108, 119], beam: 1.5, leave: 121, gone: 124 },
 };
+/** Phase 2: faster rings, a double baton slam, and the cameras again. */
+const PHASE_2 = {
+  length: 116,
+  rings: [6, 11, 16, 46, 50],
+  trips: [{ leave: 20, gone: 23, land: 40, back: 43 }],
+  slams: [30, 34],
+  cameras: { enter: 62, ready: 65, lock: 2, shots: [76, 86, 96, 106], beam: 1.5, leave: 108, gone: 111 },
+};
+export const GUARD_ROUTINES = { 1: GUARD_ROUTINE, 2: PHASE_2 };
+export type GuardPhase = 1 | 2;
 
 export const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
 
 /** How far off the top of the screen he is: 0 = standing there, 1 = gone. */
-export function guardAway(beat: number) {
-  const b = beat % GUARD_ROUTINE.length, r = GUARD_ROUTINE;
+export function guardAway(beat: number, phase: GuardPhase) {
+  const r = GUARD_ROUTINES[phase], b = beat % r.length;
   const t = r.trips.find(trip => b >= trip.leave && b < trip.back);
   return !t ? 0 : b < t.land ? smooth((b - t.leave) / (t.gone - t.leave)) : 1 - smooth((b - t.land) / (t.back - t.land));
 }
@@ -420,16 +430,20 @@ export function batonGap(s: BatonSweep, angle: number, x: number, y: number, siz
   return Math.abs(dx * Math.cos(angle) - dy * Math.sin(angle)) - half * s.scale - size;
 }
 
-export function makeBatonSprites(s: BatonSweep) {
+export function makeBatonSprites(s: { scale: number }, phase: GuardPhase = 1) {
   const height = s.scale * 1600;
   const piece = (part: Part, frame: number) => {
     const [x0, y0, x1, y1] = PART_BOX[part], cv = document.createElement("canvas");
     cv.width = Math.ceil((x1 - x0) * s.scale); cv.height = Math.ceil((y1 - y0) * s.scale);
-    drawGuard(cv.getContext("2d")!, 1, { x: (540 - x0) * s.scale, y: (800 - y0) * s.scale, height, frame, part });
+    drawGuard(cv.getContext("2d")!, phase, { x: (540 - x0) * s.scale, y: (800 - y0) * s.scale, height, frame, part });
     return cv;
   };
   return { arm: piece("armL", 0), baton: [0, 1, 2, 3, 4].map(i => piece("limbL", i * TICKS)) };
 }
+
+/** Put one piece of a giant arm on screen, with its shoulder line at x and the top of the drawing at y. */
+export const drawSprite = (ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, part: "limbL" | "armL", x: number, y: number, k: number) =>
+  ctx.drawImage(img, x + (PART_BOX[part][0] - ARM_X) * k, y + PART_BOX[part][1] * k);
 
 export function drawBaton(ctx: CanvasRenderingContext2D, s: BatonSweep, sprites: ReturnType<typeof makeBatonSprites>, angle: number, tick: number) {
   ctx.save(); ctx.translate(s.px, s.py);

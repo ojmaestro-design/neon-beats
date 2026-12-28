@@ -277,6 +277,9 @@ export default function Game() {
     setHealth(1); // revive P1 with 1 heart
   }, []);
 
+  // All hearts back when the Prison Guard starts phase 2
+  const handleHeal = useCallback(() => { setHealth(3); setP2Health(3); }, []);
+
   const handleP2Revived = useCallback(() => {
     setP2Health(1); // revive P2 with 1 heart
   }, []);
@@ -423,6 +426,7 @@ export default function Game() {
           p2Health={p2Health}
           onP1Revived={handleP1Revived}
           onP2Revived={handleP2Revived}
+          onHeal={handleHeal}
           beatmap={level.beatmap as any}
           bpm={level.bpm}
           isBoss={!!(level.isBoss || level.isMiniBoss)}
@@ -476,7 +480,7 @@ export default function Game() {
               <p className={cn("text-xs font-bold uppercase tracking-widest mb-5",level.isBoss?"text-red-400":"text-orange-400")}>
                 {level.difficulty} · {level.bpm} BPM</p>
               <p className="text-white/25 text-sm italic mb-7 leading-relaxed">
-                {level.id===GUARD_LEVEL_ID?"A mechanized prison guard is blocking the way out. Trick his cameras into shooting each other, then dash into his chip dome 3 times!":level.isBoss?"The final challenge awaits. Survive or face elimination."
+                {level.id===GUARD_LEVEL_ID?"A mechanized prison guard is blocking the way out. Trick his cameras into shooting each other, then dash into his chip dome!":level.isBoss?"The final challenge awaits. Survive or face elimination."
                              :"A powerful opponent stands in your way. Stay sharp."}
               </p>
               <div className="flex gap-3">

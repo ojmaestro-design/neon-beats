@@ -2,14 +2,16 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { BeatObstacle } from "@shared/schema";
 import { DEFAULT_BOSS_VISUAL, bossColour, bossRadius, drawBoss, loadBossVisual, type BossVisual } from "@/lib/bossArt";
 import {
-  batonAngle, batonGap, drawBaton, drawBatonWarning, drawGuardMoving, GUARD_LEVEL_ID, GUARD_ROUTINE,
+  batonAngle, batonGap, drawBaton, drawBatonWarning, drawGuardMoving, GUARD_LEVEL_ID, GUARD_ROUTINE, GUARD_ROUTINES,
   drawPunch, drawPunchTarget, drawTrap, guardAway, guardDome, loadGuardMoves, makeBatonSprites, makeBatonSweep,
-  makeFistSprites, makeGuardSprites, pickPunch, PUNCH_WARN, punchWave, TRAP_BEATS, type Punch, type Trap,
+  makeFistSprites, makeGuardSprites, pickPunch, PUNCH_WARN, punchWave, smooth, TRAP_BEATS, type GuardPhase, type Punch, type Trap,
 } from "@/lib/guardBoss";
 import {
-  cameraStage, camerasLinedUp, CHIP_BEATS, domeReach, DOME_HITS, drawCameraBlast, drawCameras, drawChipPrize, drawDomeDamage,
-  drawDomeTarget, drawGlass, FALL, guardLying, guardTilt, inCameraBeam, makeChipSprite, type CamAim,
+  cameraPairs, cameraStage, CHANGE, CHIP_BEATS, domeReach, DOME_HITS, drawCameraBlasts, drawCameras, drawChipPrize, drawDomeDamage,
+  drawDomeTarget, drawGlass, drawPhaseChange, FALL, guardLying, guardTilt, inCameraBeam, makeChipSprite, newCameras,
 } from "@/lib/guardCameras";
+import { currentSlams, drawSlam, makeSlamSprites, slamHits
+} from "@/lib/guardPhase2";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
 
 export type ShapeType = "square" | "triangle" | "pentagon" | "circle";
@@ -37,6 +39,7 @@ interface GameCanvasProps {
   p1Health?: number;
   p2Health?: number;
   onP1Revived?: () => void;
+  onHeal?: () => void;
   onP2Revived?: () => void;
   // Boss
   isBoss?: boolean;
@@ -173,7 +176,7 @@ export function GameCanvas({
   onHit, isPlaying, difficulty, shape, isTraining,
   onAbilityChange, onAbilityUsed, beatmap, bpm = 140,
   playerCount = 1, p2Shape = "triangle", onP2Hit,
-  p1Health = 3, p2Health = 3, onP1Revived, onP2Revived,
+  p1Health = 3, p2Health = 3, onP1Revived, onP2Revived, onHeal,
   isBoss = false, bossMaxHp = 300, onBossHpChange, onBossDefeated,
   levelId, localStateRef, remotePlayerRef,
 }: GameCanvasProps) {
@@ -216,7 +219,7 @@ export function GameCanvas({
     id: number;
     type: "beam"|"pulse"|"laser";
     x:number; y:number;
-    width?:number; radius?:number; maxRadius?:number; growth?:number; siren?:boolean;
+    width?:number; radius?:number; maxRadius?:number; growth?:number; siren?:boolean; red?:boolean;
     warning:number; duration?:number; active?:boolean;
     angle?:number; speed?:number;
   }[]>([]);
@@ -257,6 +260,7 @@ export function GameCanvas({
   const onBossHpRef      = useRef(onBossHpChange);
   const onBossWinRef     = useRef(onBossDefeated);
   const onP1RevRef       = useRef(onP1Revived);
+  const onHealRef        = useRef(onHeal);
   const onP2RevRef       = useRef(onP2Revived);
   const beatmapRef2      = useRef(beatmap);
   useEffect(() => { onHitRef.current     = onHit;          }, [onHit]);
@@ -264,6 +268,7 @@ export function GameCanvas({
   useEffect(() => { onBossHpRef.current  = onBossHpChange; }, [onBossHpChange]);
   useEffect(() => { onBossWinRef.current = onBossDefeated; }, [onBossDefeated]);
   useEffect(() => { onP1RevRef.current   = onP1Revived;    }, [onP1Revived]);
+  useEffect(() => { onHealRef.current    = onHeal;         }, [onHeal]);
   useEffect(() => { onP2RevRef.current   = onP2Revived;    }, [onP2Revived]);
   useEffect(() => { beatmapRef2.current  = beatmap;        }, [beatmap]);
 
@@ -422,7 +427,8 @@ export function GameCanvas({
     const isGuard = isBoss && levelId === GUARD_LEVEL_ID;
     const guardMoves = loadGuardMoves();
     const guardH = Math.min(H * guardMoves.size / 100, W * 0.95);
-    const guardSprites = isGuard ? makeGuardSprites(1, guardH) : null;
+    const guardSprites = isGuard ? { 1: makeGuardSprites(1, guardH), 2: makeGuardSprites(2, guardH) } : null;
+    let guardPhase: GuardPhase = 1;
     const sweep = makeBatonSweep(W, H);
     const batonSprites = isGuard ? makeBatonSprites(sweep) : null;
     const RING_WARN_BEATS = 2; // his chest lights up this long before each one
@@ -431,9 +437,11 @@ export function GameCanvas({
     let punches: Punch[] = [];
     let traps: Trap<{ x: number; y: number; invulnerable: number; hitFlash: number }>[] = [];
     let guardBeat = 0;                 // his own clock: it stops while he is on the floor
-    const camAim: CamAim = { x: W / 2, y: H * 0.84, locked: false, lined: false };
+    let cams = newCameras(W / 2, H * 0.84);
+    const slamSprites = isGuard ? makeSlamSprites(H) : null;
+    let changeAt: number | null = null; // beat the first dome broke, while he changes to phase 2
     const chipSprite = isGuard ? makeChipSprite(W, H) : null;
-    let fallenAt: number | null = null; // beat the cameras shot each other
+    let fallenAt: number | null = null; // beat the last cameras shot each other
     let domeHits = 0, domeHitAt = -99;
     let chipWon = false;
     const dashSpent = new Set<object>(); // each dash can only hit the dome once
@@ -640,19 +648,24 @@ export function GameCanvas({
       // ── Boss update ──
       const boss = bossRef.current;
       if (boss && isGuard) {
+        const routine = GUARD_ROUTINES[guardPhase], now = beatPosRef.current;
         boss.x = W / 2 + Math.sin(frameCount.current * 0.008) * Math.min(W * 0.028 * guardMoves.walk, Math.max(0, W / 2 - guardH * 0.22));
         boss.y = guardH * 0.5 + 12 + Math.sin(frameCount.current * 0.035) * 7;
-        boss.y -= guardAway(guardBeat) * guardH * 1.15;
-        if (fallenAt !== null && domeHits < DOME_HITS && beatPosRef.current - fallenAt >= FALL.up) {
+        boss.y -= guardAway(guardBeat, guardPhase) * guardH * 1.15;
+        if (changeAt !== null) { // dome smashed: he takes the chip back and turns red
+          const t = now - changeAt;
+          if (guardPhase === 1 && t >= CHANGE.red) { guardPhase = 2; domeHits = 0; onHealRef.current?.(); }
+          if (t >= CHANGE.done) { if (p.invulnerable > 600) p.invulnerable = 60; if (p2r.invulnerable > 600) p2r.invulnerable = 60; changeAt = null; fallenAt = null; guardBeat = 0; ringsFired = 0; cams = newCameras(W / 2, H * 0.84); }
+        } else if (fallenAt !== null && domeHits < DOME_HITS[guardPhase] && now - fallenAt >= FALL.up) {
           // Too slow: he is back up and starts his routine again. Cracks in the dome stay.
-          fallenAt = null; guardBeat = (Math.floor(guardBeat / GUARD_ROUTINE.length) + 1) * GUARD_ROUTINE.length;
+          fallenAt = null; guardBeat = (Math.floor(guardBeat / routine.length) + 1) * routine.length; cams = newCameras(W / 2, H * 0.84);
         }
-        const loops = Math.floor(guardBeat / GUARD_ROUTINE.length), inLoop = guardBeat % GUARD_ROUTINE.length;
-        const ringsDue = loops * GUARD_ROUTINE.rings.length + GUARD_ROUTINE.rings.filter(b => inLoop >= b).length;
-        if (ringsDue > ringsFired) {
+        const loops = Math.floor(guardBeat / routine.length), inLoop = guardBeat % routine.length;
+        const ringsDue = loops * routine.rings.length + routine.rings.filter(b => inLoop >= b).length;
+        if (fallenAt === null && ringsDue > ringsFired) {
           ringsFired = ringsDue;
-          const dome = guardDome(1, boss.x, boss.y, guardH);
-          obstacles.current.push({ id: ++obsIdCounter.current, type:"pulse", x:dome.x, y:dome.y, radius:dome.r, maxRadius:Math.hypot(W, H), growth:guardMoves.rings, warning:0, siren:true });
+          const dome = guardDome(guardPhase, boss.x, boss.y, guardH);
+          obstacles.current.push({ id: ++obsIdCounter.current, type:"pulse", x:dome.x, y:dome.y, radius:dome.r, maxRadius:Math.hypot(W, H), growth:guardMoves.rings * (guardPhase === 2 ? 1.3 : 1), warning:0, siren:true, red:guardPhase === 2 });
         }
       } else if (boss && !boss.defeated) {
         const hpPct = boss.hp / boss.maxHp;
@@ -852,24 +865,25 @@ export function GameCanvas({
 
       // ── Draw the Prison Guard (behind his own rings) ──
       if (boss && guardSprites) {
-        const downFor = fallenAt === null ? 0 : beatPosRef.current - fallenAt, tilt = fallenAt === null ? 0 : guardTilt(downFor, domeHits >= DOME_HITS);
-        const pose = guardLying(boss.x, boss.y, tilt, guardH, W, H);
+        const now = beatPosRef.current, tilt = changeAt !== null ? 1 - smooth((now - changeAt - CHANGE.rise) / (CHANGE.done - CHANGE.rise))
+          : fallenAt !== null ? guardTilt(now - fallenAt, domeHits >= DOME_HITS[guardPhase]) : 0;
+        const pose = guardLying(boss.x, boss.y, tilt, guardH, W, H, guardPhase);
         ctx.save(); ctx.translate(pose.x, pose.y); ctx.rotate(pose.turn);
-        drawGuardMoving(ctx, guardSprites, { x: 0, y: 0, height: guardH, tick: frameCount.current, beat: beatPosRef.current, moves: guardMoves });
+        drawGuardMoving(ctx, guardSprites[guardPhase], { x: 0, y: 0, height: guardH, tick: frameCount.current, beat: now, moves: guardMoves });
         ctx.restore();
-        drawDomeDamage(ctx, pose.dome, pose.turn, domeHits);
-        const inLoop = guardBeat % GUARD_ROUTINE.length;
-        const nextRing = GUARD_ROUTINE.rings.find(b => b > inLoop) ?? Infinity;
-        const warn = RING_WARN_BEATS - (nextRing - inLoop);
+        drawDomeDamage(ctx, pose.dome, pose.turn, domeHits, DOME_HITS[guardPhase]);
+        const routine = GUARD_ROUTINES[guardPhase], inLoop = guardBeat % routine.length;
+        const nextRing = routine.rings.find(b => b > inLoop) ?? Infinity;
+        const warn = fallenAt !== null ? 0 : RING_WARN_BEATS - (nextRing - inLoop);
         if (warn > 0) {
-          const t = warn / RING_WARN_BEATS, dome = guardDome(1, boss.x, boss.y, guardH);
-          ctx.save(); ctx.strokeStyle = "#FF7AC4"; ctx.shadowColor = "#FF2D95"; ctx.shadowBlur = 24; ctx.globalAlpha = 0.25 + t * 0.75;
+          const t = warn / RING_WARN_BEATS, dome = guardDome(guardPhase, boss.x, boss.y, guardH);
+          ctx.save(); ctx.strokeStyle = guardPhase === 2 ? "#FF8A4D" : "#FF7AC4"; ctx.shadowColor = guardPhase === 2 ? "#FF3344" : "#FF2D95"; ctx.shadowBlur = 24; ctx.globalAlpha = 0.25 + t * 0.75;
           ctx.lineWidth = 3 + t * 5; ctx.beginPath(); ctx.arc(dome.x, dome.y, dome.r * (2.4 - t * 1.3), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
         }
       }
 
       // ── Baton sweep: warning, then a giant swing to dash through ──
-      if (batonSprites) {
+      if (batonSprites && guardPhase === 1) {
         drawBatonWarning(ctx, guardBeat, W, H);
         const angle = batonAngle(sweep, guardBeat);
         if (angle !== null) {
@@ -883,7 +897,7 @@ export function GameCanvas({
       }
 
       // ── Shockwave fist: three punches, and a closing ring if you are caught ──
-      if (fistSprites) {
+      if (fistSprites && guardPhase === 1) {
         const beat = guardBeat, loopStart = Math.floor(beat / GUARD_ROUTINE.length) * GUARD_ROUTINE.length;
         for (const b of GUARD_ROUTINE.punches) {
           const at = loopStart + b;
@@ -915,49 +929,63 @@ export function GameCanvas({
         });
       }
 
+      // ── Phase 2: double baton slam, with ground waves to dash through ──
+      if (slamSprites && guardPhase === 2 && fallenAt === null) for (const slam of currentSlams(guardBeat, W)) {
+        drawSlam(ctx, slam, slamSprites, guardBeat, frameCount.current, W, H);
+        for (const pl of playerCount === 2 ? [p, p2r] : [p]) {
+          if (pl.invulnerable > 0 || !slamHits(slam, guardBeat, pl.x, PLAYER_SIZE, W, H)) continue;
+          if (!isTraining) { (pl === p ? onHitRef.current : onP2HitRef.current)?.(); pl.hitFlash = 40; }
+          pl.invulnerable = 60;
+        }
+      }
+
       // ── Spotlight cameras, then the chip dome ──
       if (boss && chipSprite) {
-        const players = playerCount === 2 ? [p, p2r] : [p], now = beatPosRef.current;
-        const stage = fallenAt === null ? cameraStage(guardBeat) : null;
+        const players = playerCount === 2 ? [p, p2r] : [p], now = beatPosRef.current, routine = GUARD_ROUTINES[guardPhase];
+        const stage = fallenAt === null ? cameraStage(guardBeat, guardPhase) : null;
         if (stage) {
           const aimAt = playerCount === 2 && p1HealthRef.current <= 0 ? p2r : p;
           if (stage.mode === "idle" || stage.mode === "track") {
-            // Follows a little behind you, so quick moves matter
-            camAim.x += (aimAt.x - camAim.x) * 0.16; camAim.y += (aimAt.y - camAim.y) * 0.16;
-            camAim.locked = false; camAim.lined = camerasLinedUp(camAim.x, camAim.y, W, H);
-          } else camAim.locked = true;
-          drawCameras(ctx, guardBeat, camAim, W, H);
+            // They follow a little behind you, so quick moves matter
+            cams.x += (aimAt.x - cams.x) * 0.16; cams.y += (aimAt.y - cams.y) * 0.16;
+            cams.pairs = cameraPairs(cams.x, cams.y, cams.dead, W, H);
+          }
+          drawCameras(ctx, guardBeat, guardPhase, cams, W, H);
           if (stage.mode === "fire") {
             for (const pl of players) {
-              if (pl.invulnerable > 0 || !inCameraBeam(camAim, pl.x, pl.y, PLAYER_SIZE, W, H)) continue;
+              if (pl.invulnerable > 0 || !inCameraBeam(cams, pl.x, pl.y, PLAYER_SIZE, W, H)) continue;
               if (!isTraining) { (pl === p ? onHitRef.current : onP2HitRef.current)?.(); pl.hitFlash = 40; }
               pl.invulnerable = 60;
             }
-            const shot = GUARD_ROUTINE.cameras.shots[stage.shot];
-            if (camAim.lined && guardBeat % GUARD_ROUTINE.length > shot + 0.8) { fallenAt = now; obstacles.current = []; }
+            if (cams.pairs.length && guardBeat % routine.length > routine.cameras.shots[stage.shot] + 1.2) {
+              cams.pairs.flat().forEach(cam => { cams.dead[cam] = true; cams.blasts.push({ cam, at: now }); });
+              cams.pairs = [];
+              if (cams.dead.every(Boolean)) { fallenAt = now; obstacles.current = []; }
+            }
           }
         }
+        drawCameraBlasts(ctx, cams, now, guardPhase, W, H);
         if (fallenAt !== null) {
-          const t = now - fallenAt, broken = domeHits >= DOME_HITS;
-          const dome = guardLying(boss.x, boss.y, guardTilt(t, broken), guardH, W, H).dome;
-          drawCameraBlast(ctx, t, W, H);
-          if (!broken && t >= FALL.open && t < FALL.rise) {
-            drawDomeTarget(ctx, dome, domeHits, now, W, H);
+          const t = now - fallenAt, need = DOME_HITS[guardPhase], broken = domeHits >= need;
+          const dome = guardLying(boss.x, boss.y, changeAt !== null ? 1 : guardTilt(t, broken), guardH, W, H, guardPhase).dome;
+          if (changeAt === null && !broken && t >= FALL.open && t < FALL.rise) {
+            drawDomeTarget(ctx, dome, domeHits, need, now, W, H);
             for (const pl of players) {
               const a = pl === p ? ab : ab2r;
               if (!a.isDashing) { dashSpent.delete(pl); continue; }
-              if (dashSpent.has(pl) || domeHits >= DOME_HITS || Math.hypot(pl.x - dome.x, pl.y - dome.y) > domeReach(dome.r) + PLAYER_SIZE) continue;
+              if (dashSpent.has(pl) || domeHits >= need || Math.hypot(pl.x - dome.x, pl.y - dome.y) > domeReach(dome.r) + PLAYER_SIZE) continue;
               // Clang! Bounce off, ready for the next dash
               dashSpent.add(pl); domeHits++; domeHitAt = now;
               a.dashVx *= -1; a.dashVy *= -1; a.dashTimer = 6;
-              onBossHpRef.current?.(DOME_HITS - domeHits, DOME_HITS);
+              const all = DOME_HITS[1] + DOME_HITS[2];
+              onBossHpRef.current?.(all - domeHits - (guardPhase === 2 ? DOME_HITS[1] : 0), all);
+              if (guardPhase === 1 && domeHits >= need) changeAt = now;
             }
           }
-          if (domeHits) drawGlass(ctx, dome, now - domeHitAt, domeHits >= DOME_HITS);
-          if (domeHits >= DOME_HITS) {
-            drawChipPrize(ctx, dome, now - domeHitAt, chipSprite, W, H);
-            if (!chipWon && now - domeHitAt > CHIP_BEATS) { chipWon = true; onBossWinRef.current?.(); }
-          }
+          if (domeHits) drawGlass(ctx, dome, now - domeHitAt, domeHits >= need);
+          if (domeHits >= need) drawChipPrize(ctx, dome, now - domeHitAt, chipSprite, guardPhase === 1, W, H);
+          if (changeAt !== null) drawPhaseChange(ctx, dome, now - changeAt, W, H);
+          if (guardPhase === 2 && domeHits >= need && !chipWon && now - domeHitAt > CHIP_BEATS) { chipWon = true; onBossWinRef.current?.(); }
         }
       }
 
@@ -1005,7 +1033,7 @@ export function GameCanvas({
           if (obs.siren) { // alarm rings stay bright all the way out, because they can always hurt
             // Layered lines instead of a blur: blurring a screen-sized ring is very slow.
             ctx.shadowBlur=0;
-            for (const [w, col] of [[30,"rgba(255,45,149,0.10)"],[19,"rgba(255,45,149,0.22)"],[9,"#FF2D95"],[2.5,"#FFD1E9"]] as const) {
+            for (const [w, col] of obs.red ? [[30,"rgba(255,51,68,0.10)"],[19,"rgba(255,51,68,0.22)"],[9,"#FF3344"],[2.5,"#FFE0C0"]] as const : [[30,"rgba(255,45,149,0.10)"],[19,"rgba(255,45,149,0.22)"],[9,"#FF2D95"],[2.5,"#FFD1E9"]] as const) {
               ctx.lineWidth=w; ctx.strokeStyle=col; ctx.stroke();
             }
           } else { ctx.lineWidth=6; ctx.strokeStyle=`rgba(255,0,85,${alpha})`; ctx.stroke(); }
