@@ -6,6 +6,10 @@ import {
   drawPunch, drawPunchTarget, drawTrap, guardAway, guardDome, loadGuardMoves, makeBatonSprites, makeBatonSweep,
   makeFistSprites, makeGuardSprites, pickPunch, PUNCH_WARN, punchWave, TRAP_BEATS, type Punch, type Trap,
 } from "@/lib/guardBoss";
+import {
+  cameraStage, camerasLinedUp, CHIP_BEATS, domeReach, DOME_HITS, drawCameraBlast, drawCameras, drawChipPrize, drawDomeDamage,
+  drawDomeTarget, drawGlass, FALL, guardLying, guardTilt, inCameraBeam, makeChipSprite, type CamAim,
+} from "@/lib/guardCameras";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
 
 export type ShapeType = "square" | "triangle" | "pentagon" | "circle";
@@ -426,6 +430,13 @@ export function GameCanvas({
     const fistSprites = isGuard ? makeFistSprites(W, H) : null;
     let punches: Punch[] = [];
     let traps: Trap<{ x: number; y: number; invulnerable: number; hitFlash: number }>[] = [];
+    let guardBeat = 0;                 // his own clock: it stops while he is on the floor
+    const camAim: CamAim = { x: W / 2, y: H * 0.84, locked: false, lined: false };
+    const chipSprite = isGuard ? makeChipSprite(W, H) : null;
+    let fallenAt: number | null = null; // beat the cameras shot each other
+    let domeHits = 0, domeHitAt = -99;
+    let chipWon = false;
+    const dashSpent = new Set<object>(); // each dash can only hit the dome once
     if (isGuard) { p1.current.y = H * 0.84; p2.current.y = H * 0.84; }
 
     // ── Boss init ──
@@ -466,7 +477,7 @@ export function GameCanvas({
       if (ab.cooldown > 0 || ab.isActive) return;
       onAbilityUsed?.();
       // Invincible breaks the Prison Guard's closing ring
-      traps.forEach(t => { if (t.player === p && t.freed === null) { t.freed = beatPosRef.current; p.invulnerable = Math.max(p.invulnerable, 45); } });
+      traps.forEach(t => { if (t.player === p && t.freed === null) { t.freed = guardBeat; p.invulnerable = Math.max(p.invulnerable, 45); } });
       if (shp === "square") {
         // 5s invincibility
         ab.isActive = true; ab.activeTimer = 5*60; ab.cooldown = c.cooldownMax;
@@ -631,8 +642,12 @@ export function GameCanvas({
       if (boss && isGuard) {
         boss.x = W / 2 + Math.sin(frameCount.current * 0.008) * Math.min(W * 0.028 * guardMoves.walk, Math.max(0, W / 2 - guardH * 0.22));
         boss.y = guardH * 0.5 + 12 + Math.sin(frameCount.current * 0.035) * 7;
-        boss.y -= guardAway(beatPosRef.current) * guardH * 1.15;
-        const loops = Math.floor(beatPosRef.current / GUARD_ROUTINE.length), inLoop = beatPosRef.current % GUARD_ROUTINE.length;
+        boss.y -= guardAway(guardBeat) * guardH * 1.15;
+        if (fallenAt !== null && domeHits < DOME_HITS && beatPosRef.current - fallenAt >= FALL.up) {
+          // Too slow: he is back up and starts his routine again. Cracks in the dome stay.
+          fallenAt = null; guardBeat = (Math.floor(guardBeat / GUARD_ROUTINE.length) + 1) * GUARD_ROUTINE.length;
+        }
+        const loops = Math.floor(guardBeat / GUARD_ROUTINE.length), inLoop = guardBeat % GUARD_ROUTINE.length;
         const ringsDue = loops * GUARD_ROUTINE.rings.length + GUARD_ROUTINE.rings.filter(b => inLoop >= b).length;
         if (ringsDue > ringsFired) {
           ringsFired = ringsDue;
@@ -792,6 +807,7 @@ export function GameCanvas({
       // ── Spawn obstacles ──
       const beatsPerFrame = (bpm/60)*dt;
       beatPosRef.current += beatsPerFrame;
+      if (fallenAt === null) guardBeat += beatsPerFrame;
       const currentBeat = Math.floor(beatPosRef.current);
 
       const bm = isGuard ? null : beatmapRef2.current; // the guard has his own attacks
@@ -836,8 +852,13 @@ export function GameCanvas({
 
       // ── Draw the Prison Guard (behind his own rings) ──
       if (boss && guardSprites) {
-        drawGuardMoving(ctx, guardSprites, { x: boss.x, y: boss.y, height: guardH, tick: frameCount.current, beat: beatPosRef.current, moves: guardMoves });
-        const inLoop = beatPosRef.current % GUARD_ROUTINE.length;
+        const downFor = fallenAt === null ? 0 : beatPosRef.current - fallenAt, tilt = fallenAt === null ? 0 : guardTilt(downFor, domeHits >= DOME_HITS);
+        const pose = guardLying(boss.x, boss.y, tilt, guardH, W, H);
+        ctx.save(); ctx.translate(pose.x, pose.y); ctx.rotate(pose.turn);
+        drawGuardMoving(ctx, guardSprites, { x: 0, y: 0, height: guardH, tick: frameCount.current, beat: beatPosRef.current, moves: guardMoves });
+        ctx.restore();
+        drawDomeDamage(ctx, pose.dome, pose.turn, domeHits);
+        const inLoop = guardBeat % GUARD_ROUTINE.length;
         const nextRing = GUARD_ROUTINE.rings.find(b => b > inLoop) ?? Infinity;
         const warn = RING_WARN_BEATS - (nextRing - inLoop);
         if (warn > 0) {
@@ -849,8 +870,8 @@ export function GameCanvas({
 
       // ── Baton sweep: warning, then a giant swing to dash through ──
       if (batonSprites) {
-        drawBatonWarning(ctx, beatPosRef.current, W, H);
-        const angle = batonAngle(sweep, beatPosRef.current);
+        drawBatonWarning(ctx, guardBeat, W, H);
+        const angle = batonAngle(sweep, guardBeat);
         if (angle !== null) {
           drawBaton(ctx, sweep, batonSprites, angle, frameCount.current);
           for (const pl of playerCount === 2 ? [p, p2r] : [p]) {
@@ -863,7 +884,7 @@ export function GameCanvas({
 
       // ── Shockwave fist: three punches, and a closing ring if you are caught ──
       if (fistSprites) {
-        const beat = beatPosRef.current, loopStart = Math.floor(beat / GUARD_ROUTINE.length) * GUARD_ROUTINE.length;
+        const beat = guardBeat, loopStart = Math.floor(beat / GUARD_ROUTINE.length) * GUARD_ROUTINE.length;
         for (const b of GUARD_ROUTINE.punches) {
           const at = loopStart + b;
           if (beat >= at - PUNCH_WARN && beat < at && !punches.some(q => q.at === at)) {
@@ -892,6 +913,52 @@ export function GameCanvas({
           pl.invulnerable = 60;
           return false;
         });
+      }
+
+      // ── Spotlight cameras, then the chip dome ──
+      if (boss && chipSprite) {
+        const players = playerCount === 2 ? [p, p2r] : [p], now = beatPosRef.current;
+        const stage = fallenAt === null ? cameraStage(guardBeat) : null;
+        if (stage) {
+          const aimAt = playerCount === 2 && p1HealthRef.current <= 0 ? p2r : p;
+          if (stage.mode === "idle" || stage.mode === "track") {
+            // Follows a little behind you, so quick moves matter
+            camAim.x += (aimAt.x - camAim.x) * 0.16; camAim.y += (aimAt.y - camAim.y) * 0.16;
+            camAim.locked = false; camAim.lined = camerasLinedUp(camAim.x, camAim.y, W, H);
+          } else camAim.locked = true;
+          drawCameras(ctx, guardBeat, camAim, W, H);
+          if (stage.mode === "fire") {
+            for (const pl of players) {
+              if (pl.invulnerable > 0 || !inCameraBeam(camAim, pl.x, pl.y, PLAYER_SIZE, W, H)) continue;
+              if (!isTraining) { (pl === p ? onHitRef.current : onP2HitRef.current)?.(); pl.hitFlash = 40; }
+              pl.invulnerable = 60;
+            }
+            const shot = GUARD_ROUTINE.cameras.shots[stage.shot];
+            if (camAim.lined && guardBeat % GUARD_ROUTINE.length > shot + 0.8) { fallenAt = now; obstacles.current = []; }
+          }
+        }
+        if (fallenAt !== null) {
+          const t = now - fallenAt, broken = domeHits >= DOME_HITS;
+          const dome = guardLying(boss.x, boss.y, guardTilt(t, broken), guardH, W, H).dome;
+          drawCameraBlast(ctx, t, W, H);
+          if (!broken && t >= FALL.open && t < FALL.rise) {
+            drawDomeTarget(ctx, dome, domeHits, now, W, H);
+            for (const pl of players) {
+              const a = pl === p ? ab : ab2r;
+              if (!a.isDashing) { dashSpent.delete(pl); continue; }
+              if (dashSpent.has(pl) || domeHits >= DOME_HITS || Math.hypot(pl.x - dome.x, pl.y - dome.y) > domeReach(dome.r) + PLAYER_SIZE) continue;
+              // Clang! Bounce off, ready for the next dash
+              dashSpent.add(pl); domeHits++; domeHitAt = now;
+              a.dashVx *= -1; a.dashVy *= -1; a.dashTimer = 6;
+              onBossHpRef.current?.(DOME_HITS - domeHits, DOME_HITS);
+            }
+          }
+          if (domeHits) drawGlass(ctx, dome, now - domeHitAt, domeHits >= DOME_HITS);
+          if (domeHits >= DOME_HITS) {
+            drawChipPrize(ctx, dome, now - domeHitAt, chipSprite, W, H);
+            if (!chipWon && now - domeHitAt > CHIP_BEATS) { chipWon = true; onBossWinRef.current?.(); }
+          }
+        }
       }
 
       // ── Draw & update obstacles ──

@@ -379,16 +379,18 @@ export function guardDome(phase: 1 | 2, x: number, y: number, height: number) {
 // ── Riot baton sweep ────────────────────────────────────────────────────────
 /** His routine, counted in beats of the music. It repeats for the whole fight. */
 export const GUARD_ROUTINE = {
-  length: 76,
+  length: 108,
   rings: [8, 16, 48],     // siren rings go off here
   // Times he jumps up off the screen, and when he has landed again
   trips: [{ leave: 20, gone: 24, land: 36, back: 40 }, { leave: 52, gone: 56, land: 67, back: 71 }],
   warn: 24,               // baton: triangles light up here, then every 2 beats
   swing: 30, swung: 36,   // baton: crosses the screen
   punches: [60, 62.5, 65],  // fist: hits the ground here
+  // Cameras: slide out, follow you, lock on just before each shot, then slide away
+  cameras: { enter: 71, ready: 74, lock: 2, shots: [88, 101], beam: 1.5, leave: 103, gone: 106 },
 };
 
-const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
+export const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
 
 /** How far off the top of the screen he is: 0 = standing there, 1 = gone. */
 export function guardAway(beat: number) {

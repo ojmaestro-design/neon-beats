@@ -210,7 +210,8 @@ export default function Game() {
   useEffect(() => {
     if (phase!=="playing"||!level) return;
     const iv = setInterval(() => {
-      progressRef.current += 100/(level.duration*10);
+      // The Prison Guard is beaten by breaking his dome, not by lasting long enough
+      if (level.id !== GUARD_LEVEL_ID) progressRef.current += 100/(level.duration*10);
       if (!isTraining) scoreRef.current += 10;
       setProgress(progressRef.current);
       setScore(scoreRef.current);
@@ -267,9 +268,10 @@ export default function Game() {
   }, [localCoop, isTraining]);
 
   const handleBossHpChange = useCallback((hp: number, max: number) => {
+    if (level?.id === GUARD_LEVEL_ID) { progressRef.current = Math.min(99, 100 * (1 - hp / max)); setProgress(progressRef.current); }
     setBossHp(hp);
     setBossMaxHp(max);
-  }, []);
+  }, [level?.id]);
 
   const handleP1Revived = useCallback(() => {
     setHealth(1); // revive P1 with 1 heart
@@ -474,7 +476,7 @@ export default function Game() {
               <p className={cn("text-xs font-bold uppercase tracking-widest mb-5",level.isBoss?"text-red-400":"text-orange-400")}>
                 {level.difficulty} · {level.bpm} BPM</p>
               <p className="text-white/25 text-sm italic mb-7 leading-relaxed">
-                {level.id===GUARD_LEVEL_ID?"A mechanized prison guard is blocking the way out. Dash through his siren rings and his giant baton!":level.isBoss?"The final challenge awaits. Survive or face elimination."
+                {level.id===GUARD_LEVEL_ID?"A mechanized prison guard is blocking the way out. Trick his cameras into shooting each other, then dash into his chip dome 3 times!":level.isBoss?"The final challenge awaits. Survive or face elimination."
                              :"A powerful opponent stands in your way. Stay sharp."}
               </p>
               <div className="flex gap-3">
