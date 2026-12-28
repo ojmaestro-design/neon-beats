@@ -465,7 +465,7 @@ export function GameCanvas({
       const c = SHAPE_CONFIG[shp];
       if (ab.cooldown > 0 || ab.isActive) return;
       onAbilityUsed?.();
-      // Any ability breaks the Prison Guard's closing ring
+      // Invincible breaks the Prison Guard's closing ring
       traps.forEach(t => { if (t.player === p && t.freed === null) { t.freed = beatPosRef.current; p.invulnerable = Math.max(p.invulnerable, 45); } });
       if (shp === "square") {
         // 5s invincibility
@@ -878,7 +878,10 @@ export function GameCanvas({
 
         for (const pl of playerCount === 2 ? [p, p2r] : [p]) {
           const caught = punches.some(q => { const wave = punchWave(q, beat, W, H); return wave > 0 && Math.hypot(pl.x - q.x, pl.y - q.y) < wave + PLAYER_SIZE * 0.5; });
-          if (caught && pl.invulnerable <= 0 && !traps.some(t => t.player === pl)) traps.push({ player: pl, start: beat, freed: null });
+          if (!caught || pl.invulnerable > 0 || traps.some(t => t.player === pl)) continue;
+          // The closing ring is made for Cyan's Invincible. Other shapes can't break it, so they just take the hit.
+          if ((pl === p ? shape : p2Shape) === "square") traps.push({ player: pl, start: beat, freed: null });
+          else { if (!isTraining) { (pl === p ? onHitRef.current : onP2HitRef.current)?.(); pl.hitFlash = 40; } pl.invulnerable = 60; }
         }
         traps = traps.filter(t => {
           const pl = t.player, first = pl === p;

@@ -379,13 +379,13 @@ export function guardDome(phase: 1 | 2, x: number, y: number, height: number) {
 // ── Riot baton sweep ────────────────────────────────────────────────────────
 /** His routine, counted in beats of the music. It repeats for the whole fight. */
 export const GUARD_ROUTINE = {
-  length: 80,
+  length: 76,
   rings: [8, 16, 48],     // siren rings go off here
   // Times he jumps up off the screen, and when he has landed again
-  trips: [{ leave: 20, gone: 24, land: 36, back: 40 }, { leave: 52, gone: 56, land: 71, back: 75 }],
+  trips: [{ leave: 20, gone: 24, land: 36, back: 40 }, { leave: 52, gone: 56, land: 67, back: 71 }],
   warn: 24,               // baton: triangles light up here, then every 2 beats
   swing: 30, swung: 36,   // baton: crosses the screen
-  punches: [60, 64, 68],  // fist: hits the ground here
+  punches: [60, 62.5, 65],  // fist: hits the ground here
 };
 
 const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
@@ -479,9 +479,9 @@ export function drawBatonWarning(ctx: CanvasRenderingContext2D, beat: number, W:
 }
 
 // ── Shockwave fist ──────────────────────────────────────────────────────────
-/** Three punches in three spots. Get caught and a siren ring closes in on you. */
-export const PUNCH_WARN = 4;  // beats the target shows before the fist lands
-const PUNCH_WAVE = 0.9;       // beats the shockwave takes to spread
+/** Three punches in three spots. Catch Cyan and a siren ring closes in; anyone else is simply hit. */
+export const PUNCH_WARN = 3;  // beats the target shows before the fist lands
+const PUNCH_WAVE = 0.7;       // beats the shockwave takes to spread
 export const TRAP_BEATS = 6;  // beats to use your ability before the ring closes
 export type Punch = { x: number; y: number; at: number };
 export type Trap<P> = { player: P; start: number; freed: number | null };
@@ -535,10 +535,10 @@ export function drawPunchTarget(ctx: CanvasRenderingContext2D, p: Punch, beat: n
 
 export function drawPunch(ctx: CanvasRenderingContext2D, p: Punch, sprites: ReturnType<typeof makeFistSprites>, beat: number, W: number, H: number) {
   const b = beat - p.at, k = sprites.scale, R = punchRadius(W, H);
-  if (b < -0.6 || b > 2.4) return;
+  if (b < -0.35 || b > 1.6) return;
   ctx.save(); ctx.lineCap = "round"; ctx.shadowBlur = 0;
   if (b >= 0) { // cracks in the ground, then the shockwave
-    const fade = Math.max(0, 1 - b / 2.4), wave = punchWave(p, beat, W, H);
+    const fade = Math.max(0, 1 - b / 1.6), wave = punchWave(p, beat, W, H);
     ctx.globalAlpha = fade; ctx.strokeStyle = "#FFE14D"; ctx.lineWidth = 4; ctx.beginPath();
     for (let i = 0; i < 9; i++) {
       const a = i * Math.PI * 2 / 9 + p.at, bend = i % 2 ? 0.16 : -0.16;
@@ -551,7 +551,7 @@ export function drawPunch(ctx: CanvasRenderingContext2D, p: Punch, sprites: Retu
     }
   }
   // Falls fast, rests for a moment, then pulls back up
-  const up = b < 0 ? (b / 0.6) ** 2 : smooth((b - 1.2) / 1.2), lift = up * (p.y + 1320 * k);
+  const up = b < 0 ? (b / 0.35) ** 2 : smooth((b - 0.8) / 0.8), lift = up * (p.y + 1320 * k);
   const put = (img: HTMLCanvasElement, part: Part) => ctx.drawImage(img, p.x + (PART_BOX[part][0] - 779) * k, p.y - lift + (PART_BOX[part][1] - 1270) * k);
   put(sprites.fist, "limbR"); put(sprites.arm, "armR");
   ctx.restore();
