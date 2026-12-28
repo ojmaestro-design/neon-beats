@@ -26,6 +26,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { Level, BeatObstacle } from "@shared/schema";
 import { AudioEngine } from "@/lib/audioEngine";
 import { GUARD_LEVEL_ID } from "@/lib/guardBoss";
+import { GuardMoveEditor } from "@/components/GuardMoveEditor";
 import {
   DEFAULT_BOSS_VISUAL, drawBoss, loadBossVisual, storeBossVisual,
   type AngryEffect, type ArmorStyle, type BossBodyShape, type BossVisual,
@@ -1046,7 +1047,7 @@ function BossDesignPanel({ levels, queryClient, toast }: {
   queryClient: ReturnType<typeof useQueryClient>;
   toast: ReturnType<typeof useToast>["toast"];
 }) {
-  const bossLevels = levels.filter(l => (l.isBoss || l.isMiniBoss) && l.id !== GUARD_LEVEL_ID); // the Prison Guard has his own artwork
+  const bossLevels = levels.filter(l => l.isBoss || l.isMiniBoss);
   const [selectedId, setSelectedId] = useState<number | null>(bossLevels[0]?.id ?? null);
   const selected = bossLevels.find(l => l.id === selectedId) ?? null;
   const [bossTab, setBossTab] = useState<"attack" | "visual">("visual");
@@ -1180,7 +1181,9 @@ function BossDesignPanel({ levels, queryClient, toast }: {
           </div>
 
           {/* Right: tabs */}
-          {selected && (
+          {/* The Prison Guard has his own artwork, so he gets movement controls instead */}
+          {selected?.id === GUARD_LEVEL_ID && <GuardMoveEditor bpm={selected.bpm} />}
+          {selected && selected.id !== GUARD_LEVEL_ID && (
             <div className="md:col-span-2 space-y-4">
               {/* Sub-tab bar */}
               <div className="flex gap-1 p-1 rounded-xl bg-white/4 border border-white/8">

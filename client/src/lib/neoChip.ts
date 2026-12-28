@@ -23,7 +23,7 @@ export function drawNeoChip(
   { x, y, height, coreOnly = false, glow = 1 }: { x: number; y: number; height: number; coreOnly?: boolean; glow?: number },
 ) {
   const k = height / (coreOnly ? 640 : 900), cy = coreOnly ? 708 : 753;
-  const shell = "#00FFE0", dark = "#03181F", metal = "#0B3A44", shock = "#FFE14D", virus = "#7CFF3A";
+  const shell = "#00FFE0", dark = "#03181F", metal = "#0B3A44", shock = "#FFE14D", virus = "#FF2D95";
   const min = 1.2 / k; // keep lines visible when the chip is tiny
   const ink = (pts: Pt[], stroke: string | null, fill: string | null, lw: number, close = true) => {
     ctx.beginPath(); pts.forEach(([a, b], i) => i ? ctx.lineTo(a, b) : ctx.moveTo(a, b)); if (close) ctx.closePath();
@@ -51,16 +51,25 @@ export function drawNeoChip(
   ctx.save(); ctx.clip(); // viruses stay inside the glass
   for (const [vx, vy, r] of VIRUSES) {
     const d = r * 0.62;
-    ctx.save(); ctx.translate(vx, vy); ctx.rotate(0.5);
+    ctx.save(); ctx.translate(vx, vy); ctx.rotate(0.38);
     ctx.beginPath();
     for (let side = 0; side < 4; side++) { // three legs on each side, like the sketch
       for (const o of [-0.55, 0, 0.55]) { ctx.moveTo(d * o, d * 0.8); ctx.lineTo(d * o, r * 1.12); }
       ctx.rotate(Math.PI / 2);
     }
     ctx.shadowColor = virus; ctx.shadowBlur = 6 * glow; ctx.strokeStyle = virus; ctx.lineWidth = Math.max(min * 0.7, r * 0.11); ctx.stroke();
-    ctx.beginPath(); ctx.rect(-d * 0.85, -d * 0.85, d * 1.7, d * 1.7);
-    ctx.shadowBlur = 0; ctx.fillStyle = "#12380A"; ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-d * 0.4, -d * 0.35); ctx.lineTo(d * 0.3, -d * 0.3); ctx.lineTo(-d * 0.3, d * 0.2); ctx.lineTo(d * 0.4, d * 0.35); ctx.stroke();
+    ctx.rotate(-0.38); // faces nearly upright, on a slightly turned body
+    ctx.beginPath(); ctx.roundRect(-d, -d * 0.92, d * 2, d * 1.84, d * 0.4);
+    ctx.shadowBlur = 0; ctx.fillStyle = "#3A0420"; ctx.fill(); ctx.stroke();
+    // Evil but not angry: sly, gleeful eyes and a huge pointy grin
+    ctx.fillStyle = "#FFE3F1";
+    for (const s of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(s * d * 0.16, -d * 0.1); ctx.quadraticCurveTo(s * d * 0.34, -d * 0.72, s * d * 0.78, -d * 0.52);
+      ctx.quadraticCurveTo(s * d * 0.6, -d * 0.18, s * d * 0.16, -d * 0.1); ctx.fill();
+    }
+    ctx.beginPath(); ctx.moveTo(-d * 0.78, d * 0.04);
+    for (let i = 1; i < 8; i++) { const t = i / 8, dip = Math.sin(t * Math.PI) * 0.26; ctx.lineTo(d * (-0.78 + t * 1.56), d * (0.04 + dip + (i % 2 ? 0.2 : 0))); }
+    ctx.lineTo(d * 0.78, d * 0.04); ctx.quadraticCurveTo(d * 0.5, d * 0.82, 0, d * 0.82); ctx.quadraticCurveTo(-d * 0.5, d * 0.82, -d * 0.78, d * 0.04); ctx.fill();
     ctx.restore();
   }
   ctx.restore();

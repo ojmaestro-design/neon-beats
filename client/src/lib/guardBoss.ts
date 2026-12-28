@@ -22,10 +22,13 @@ export const GUARD_DOME: Record<1 | 2, { x: number; y: number; r: number }> = {
 
 const mirror = (pts: Pt[]) => pts.map(([a, b]): Pt => [1080 - a, b]);
 
+/** Pieces that move on their own. Leave `part` out to draw all of him. */
+type Part = "legL" | "legR" | "limbL" | "limbR" | "armL" | "armR" | "body";
+
 export function drawGuard(
   ctx: CanvasRenderingContext2D, phase: 1 | 2,
-  { x, y, height, frame = 0, colours = GUARD_COLOURS[phase] }:
-  { x: number; y: number; height: number; frame?: number; colours?: GuardColours },
+  { x, y, height, frame = 0, colours = GUARD_COLOURS[phase], part }:
+  { x: number; y: number; height: number; frame?: number; colours?: GuardColours; part?: Part },
 ) {
   const c = colours, k = height / 1600;
   const GLOW = k / 0.64; // canvas glow ignores scaling, so shrink it with the boss
@@ -34,6 +37,10 @@ export function drawGuard(
   ctx.save();
   ctx.translate(x - 540 * k, y - 800 * k); ctx.scale(k, k);
   ctx.lineJoin = "round"; ctx.lineCap = "round";
+
+  const on = (...p: Part[]) => !part || p.includes(part);
+  /** Arms are drawn as a matching pair, so show just one half when only one is wanted. */
+  const oneArm = () => { if (part) { ctx.beginPath(); ctx.rect(part === "armL" ? -200 : 662, -100, 618, 1800); ctx.clip(); } };
 
   // ── Drawing tools ──
   const inkPath = (p: Path2D, stroke: string | null, fill: string | CanvasGradient | null, lw: number) => {
@@ -102,6 +109,7 @@ export function drawGuard(
   const L = 301, R = 779; // middle of each arm
 
   if (phase === 1) {
+    if (on("limbL")) {
     // Shock baton
     lively(() => {
       ([[1090, -0.5, 150], [1160, -0.12, 185], [1235, 0.18, 165], [1310, 0.55, 150]] as [number, number, number][]).forEach(([y0, a, len], i) => {
@@ -113,7 +121,9 @@ export function drawGuard(
     for (const by of [1000, 1040]) line([[L - 58, by], [L + 58, by]], c.line, 5);
     line([[L - 58, 1290], [L + 58, 1290]], c.line, 5); line([[L - 58, 1322], [L + 58, 1322]], c.line, 5);
     badge(L, 1090, 88, 150); burst(L, 1170, 34, c.shock);
+    }
 
+    if (on("limbR")) {
     // Shockwave fist: rings, wrist, back of the hand, four curled fingers and a thumb
     lively(() => { for (const [r, a] of [[120, 1], [170, 0.65], [220, 0.35]] as Pt[]) {
       ctx.globalAlpha = flick * a; const p = new Path2D(); p.ellipse(R, 1345, r, r * 0.42, 0, 0.12 * Math.PI, 0.88 * Math.PI); inkPath(p, c.shock, null, 8);
@@ -131,9 +141,11 @@ export function drawGuard(
     }
     poly([[R - 110, 1044], [R - 146, 1072], [R - 160, 1140], [R - 154, 1206], [R - 134, 1234], [R - 116, 1222], [R - 116, 1150]], c.line, metal(1030, 1222));
     line([[R - 157, 1144], [R - 118, 1140]], c.line, 5);
+    }
 
     // Legs, chains and boots
     for (const m of [0, 1]) {
+      if (!on(m ? "legR" : "legL")) continue;
       const f = (p: Pt[]) => m ? mirror(p) : p;
       poly(f([[446, 890], [512, 890], [512, 1000], [446, 1000]]), c.line, c.dark);
       poly(f([[446, 990], [516, 990], [516, 1040], [428, 1040], [428, 1016]]), c.line, c.panel);
@@ -141,6 +153,8 @@ export function drawGuard(
       poly(Array.from({ length: 6 }, (_, i): Pt => [cx + Math.cos(i * Math.PI / 3) * 18, 942 + Math.sin(i * Math.PI / 3) * 20]), c.line, c.dark, 5);
     }
 
+    if (on("armL", "armR")) {
+    ctx.save(); oneArm();
     // Shoulders and arms
     both([[190, 318], [190, 250], [392, 96], [412, 318]], c.line, metal(90, 320));
     both([[222, 292], [222, 264], [366, 154], [378, 292]], c.line + "88", null, 3);
@@ -152,7 +166,10 @@ export function drawGuard(
       for (const r of [74, 104]) { const p = new Path2D(); p.arc(R, 640, r, 1.18 * Math.PI, 1.82 * Math.PI); inkPath(p, c.shock, null, 7); }
     });
     for (const cx of [L, R]) { badge(cx, 374, 84, 84); burst(cx, 420, 22, c.alarm, 8); badge(cx, 772, 84, 84); burst(cx, 818, 22, c.alarm, 8); }
+    ctx.restore();
+    }
 
+    if (on("body")) {
     // Body
     poly([[420, 330], [660, 330], [660, 900], [420, 900]], c.line, metal(330, 900));
     bothLines([[438, 400], [462, 424], [444, 456], [464, 484]], c.line); bothLines([[438, 690], [456, 716], [440, 760], [462, 800], [444, 850]], c.line);
@@ -174,7 +191,9 @@ export function drawGuard(
     burst(540, 164, 24, c.shock, 5);
     shine();
     siren(false);
+    }
   } else {
+    if (on("limbL")) {
     // Overcharged baton
     lively(() => {
       for (const d of [-1, 1]) {
@@ -190,7 +209,9 @@ export function drawGuard(
     oval(L, 1294, 94, 88, c.alarm, c.dark);
     poly([[L - 54, 1268], [L - 54, 1222], [L - 36, 1244], [L - 18, 1216], [L, 1240], [L + 18, 1216], [L + 36, 1244], [L + 54, 1222], [L + 54, 1268]], c.alarm, c.alarm + "88", 5);
     for (const d of [-1, 1]) { oval(L + 40 * d, 1316, 31, 30, c.alarm, c.alarm + "66", 5); oval(L + 40 * d, 1316, 12, 12, null, c.eye); }
+    }
 
+    if (on("limbR")) {
     // Clawed hand
     box(R - 62, 890, 124, 60, 10, c.line, metal(890, 950));
     for (const [cx, len, lean] of [[-104, 250, -34], [-36, 300, -10], [36, 300, 10], [104, 250, 34]]) {
@@ -203,7 +224,10 @@ export function drawGuard(
     poly([[R - 142, 1030], [R - 178, 1066], [R - 192, 1200], [R - 150, 1130]], c.line, c.panel);
     box(R - 56, 972, 112, 118, 34, c.alarm, c.dark, 5);
     for (const d of [-1, 1]) line([[R + 20 * d, 1004], [R + 20 * d, 1058]], c.eye, 15);
+    }
 
+    if (on("armL", "armR")) {
+    ctx.save(); oneArm();
     // Horned shoulders, arms and their matching decoration
     both([[190, 318], [142, 220], [70, 84], [232, 196], [318, 250], [412, 318]], c.line, metal(80, 320));
     both([[190, 330], [412, 330], [412, 900], [168, 900]], c.line, metal(330, 900));
@@ -217,7 +241,10 @@ export function drawGuard(
     poly([[L - 72, 640], [L - 48, 654], [L - 24, 636], [L, 654], [L + 24, 636], [L + 48, 654], [L + 72, 640], [L + 58, 668], [L + 36, 662], [L + 18, 684], [L, 666], [L - 18, 684], [L - 36, 662], [L - 58, 668]], c.alarm, c.alarm + "AA", 4);
     for (const [dx, len] of [[-38, 46], [0, 62], [38, 46]]) // three claw slashes
       poly([[R + dx + 24, 615 - len], [R + dx + 8, 625], [R + dx - 24, 615 + len], [R + dx - 8, 605]], c.eye, c.eye + "BB", 3);
+    ctx.restore();
+    }
 
+    if (on("body")) {
     // Body
     poly([[420, 330], [660, 330], [660, 900], [420, 900]], c.line, metal(330, 900));
     bothLines([[420, 470], [452, 488], [434, 520], [456, 540]], c.line); bothLines([[420, 690], [446, 718], [430, 770], [458, 820], [438, 870], [480, 900]], c.line);
@@ -257,27 +284,90 @@ export function drawGuard(
     ctx.save(); ctx.clip(path(mouth)); for (let tx = 460; tx <= 620; tx += 16) line([[tx, 262], [tx, 326]], c.line, 4); ctx.restore();
     shine();
     siren(true);
+    }
   }
   ctx.restore();
 }
 
 /** The guard lives in this level (Maximum Security). */
 export const GUARD_LEVEL_ID = 5;
+
+/** How he moves. Set in Creator Studio under Boss Design. */
+export type GuardMoves = { size: number; rings: number; arms: number; legs: number; walk: number };
+export const DEFAULT_GUARD_MOVES: GuardMoves = { size: 72, rings: 3.6, arms: 5, legs: 5, walk: 5 };
+/** Lowest and highest each setting can go, so the level always stays playable. */
+export const GUARD_MOVE_LIMITS: Record<keyof GuardMoves, [number, number]> = {
+  size: [45, 80], rings: [2, 6], arms: [0, 10], legs: [0, 10], walk: [0, 10],
+};
+const MOVES_KEY = "neonbeats_guard_moves";
+
+export function loadGuardMoves(): GuardMoves {
+  const moves = { ...DEFAULT_GUARD_MOVES };
+  try {
+    const saved = JSON.parse(localStorage.getItem(MOVES_KEY) || "{}");
+    for (const key of Object.keys(moves) as (keyof GuardMoves)[]) {
+      const [lo, hi] = GUARD_MOVE_LIMITS[key];
+      if (Number.isFinite(saved[key])) moves[key] = Math.max(lo, Math.min(hi, saved[key]));
+    }
+  } catch { /* use the normal moves */ }
+  return moves;
+}
+export const storeGuardMoves = (m: GuardMoves) => localStorage.setItem(MOVES_KEY, JSON.stringify(m));
+
 const SPRITE_FRAMES = 10, TICKS = 7; // 70 ticks: the siren and lightning loop cleanly
+const PARTS: Part[] = ["legL", "legR", "limbL", "limbR", "armL", "armR", "body"];
+/** The part of the drawing each piece fills (left, top, right, bottom), so no empty space is drawn. */
+const PART_BOX: Record<Part, [number, number, number, number]> = {
+  legL: [400, 870, 540, 1070], legR: [540, 870, 680, 1070], limbL: [20, 870, 590, 1610], limbR: [540, 870, 1030, 1480],
+  armL: [40, 60, 440, 930], armR: [640, 60, 1040, 930], body: [290, 0, 790, 930],
+};
+export type GuardSprites = Record<Part, HTMLCanvasElement[]>;
 
 /**
  * The guard has far too many glowing lines to redraw 60 times a second on an
- * iPad, so his animation is drawn once up front and then played back.
+ * iPad, so each moving part is drawn once up front and then played back.
  */
-export function makeGuardSprites(phase: 1 | 2, height: number): HTMLCanvasElement[] {
-  return Array.from({ length: SPRITE_FRAMES }, (_, i) => {
+export function makeGuardSprites(phase: 1 | 2, height: number): GuardSprites {
+  const animated: Part[] = phase === 1 ? ["limbL", "limbR"] : ["limbL", "body"];
+  return Object.fromEntries(PARTS.map(part => [part, Array.from({ length: animated.includes(part) ? SPRITE_FRAMES : 1 }, (_, i) => {
     const cv = document.createElement("canvas");
-    cv.width = Math.ceil(height * 0.72); cv.height = Math.ceil(height * 1.04);
-    drawGuard(cv.getContext("2d")!, phase, { x: cv.width / 2, y: cv.height / 2, height, frame: i * TICKS });
+    const [x0, y0, x1, y1] = PART_BOX[part], k = height / 1600;
+    cv.width = Math.ceil((x1 - x0) * k); cv.height = Math.ceil((y1 - y0) * k);
+    drawGuard(cv.getContext("2d")!, phase, { x: (540 - x0) * k, y: (800 - y0) * k, height, frame: i * TICKS, part });
     return cv;
-  });
+  })])) as GuardSprites;
 }
-export const guardFrame = (tick: number) => Math.floor(tick / TICKS) % SPRITE_FRAMES;
+
+/** Draw him mid-move. Arms and legs swing in time with the beat. */
+export function drawGuardMoving(
+  ctx: CanvasRenderingContext2D, sprites: GuardSprites,
+  { x, y, height, tick, beat, moves }: { x: number; y: number; height: number; tick: number; beat: number; moves: GuardMoves },
+) {
+  const k = height / 1600, deg = Math.PI / 180;
+  type Joint = { at: Pt; turn: number; lift?: number };
+  const place = (part: Part, joints: Joint[]) => {
+    const frames = sprites[part], img = frames[Math.floor(tick / TICKS) % frames.length];
+    ctx.save(); ctx.translate(x, y);
+    for (const { at: [ax, ay], turn, lift = 0 } of joints) {
+      const px = (ax - 540) * k, py = (ay - 800) * k;
+      ctx.translate(px, py - lift * k); ctx.rotate(turn); ctx.translate(-px, -py);
+    }
+    ctx.drawImage(img, (PART_BOX[part][0] - 540) * k, (PART_BOX[part][1] - 800) * k); ctx.restore();
+  };
+  const step = beat * Math.PI / 2, swing = beat * Math.PI / 4; // a stomp every 2 beats, a full arm swing every 8
+  for (const side of [-1, 1] as const) {
+    const s = Math.sin(step + (side > 0 ? Math.PI : 0));
+    place(side < 0 ? "legL" : "legR", [{ at: [540 + side * 60, 895], turn: -side * s * moves.legs * 1.3 * deg, lift: Math.max(0, s) * moves.legs * 9 }]);
+  }
+  for (const side of [-1, 1] as const) {
+    const lag = side > 0 ? Math.PI : 0; // one arm goes up as the other comes down
+    const shoulder: Joint = { at: [540 + side * 128, 335], turn: -side * (0.5 + 0.5 * Math.sin(swing + lag)) * moves.arms * 1.7 * deg };
+    const elbow: Joint = { at: [540 + side * 239, 905], turn: -side * Math.sin(swing + lag - 0.9) * moves.arms * 2.8 * deg };
+    place(side < 0 ? "limbL" : "limbR", [shoulder, elbow]);
+    place(side < 0 ? "armL" : "armR", [shoulder]);
+  }
+  place("body", []);
+}
 
 /** Centre of the chest dome on screen, for a guard drawn at x, y. */
 export function guardDome(phase: 1 | 2, x: number, y: number, height: number) {

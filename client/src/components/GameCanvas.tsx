@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { BeatObstacle } from "@shared/schema";
 import { DEFAULT_BOSS_VISUAL, bossColour, bossRadius, drawBoss, loadBossVisual, type BossVisual } from "@/lib/bossArt";
-import { GUARD_LEVEL_ID, guardDome, guardFrame, makeGuardSprites } from "@/lib/guardBoss";
+import { drawGuardMoving, GUARD_LEVEL_ID, guardDome, loadGuardMoves, makeGuardSprites } from "@/lib/guardBoss";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
 
 export type ShapeType = "square" | "triangle" | "pentagon" | "circle";
@@ -412,11 +412,11 @@ export function GameCanvas({
 
     // ── Prison Guard (Maximum Security) ──
     const isGuard = isBoss && levelId === GUARD_LEVEL_ID;
-    const guardH = Math.min(H * 0.62, W * 0.8);
-    const guardSprites = isGuard ? makeGuardSprites(1, guardH) : [];
+    const guardMoves = loadGuardMoves();
+    const guardH = Math.min(H * guardMoves.size / 100, W * 0.95);
+    const guardSprites = isGuard ? makeGuardSprites(1, guardH) : null;
     const RING_BEATS = 8;      // one siren ring every 8 beats
     const RING_WARN_BEATS = 2; // his chest lights up this long before each one
-    const RING_SPEED = 2.8;    // slower than walking pace
     let lastRing = 0;
     if (isGuard) { p1.current.y = H * 0.84; p2.current.y = H * 0.84; }
 
@@ -619,13 +619,13 @@ export function GameCanvas({
       // ── Boss update ──
       const boss = bossRef.current;
       if (boss && isGuard) {
-        boss.x = W / 2 + Math.sin(frameCount.current * 0.008) * W * 0.14;
+        boss.x = W / 2 + Math.sin(frameCount.current * 0.008) * Math.min(W * 0.028 * guardMoves.walk, Math.max(0, W / 2 - guardH * 0.22));
         boss.y = guardH * 0.5 + 12 + Math.sin(frameCount.current * 0.035) * 7;
         const ring = Math.floor(beatPosRef.current / RING_BEATS);
         if (ring > lastRing) {
           lastRing = ring;
           const dome = guardDome(1, boss.x, boss.y, guardH);
-          obstacles.current.push({ id: ++obsIdCounter.current, type:"pulse", x:dome.x, y:dome.y, radius:dome.r, maxRadius:Math.hypot(W, H), growth:RING_SPEED, warning:0, siren:true });
+          obstacles.current.push({ id: ++obsIdCounter.current, type:"pulse", x:dome.x, y:dome.y, radius:dome.r, maxRadius:Math.hypot(W, H), growth:guardMoves.rings, warning:0, siren:true });
         }
       } else if (boss && !boss.defeated) {
         const hpPct = boss.hp / boss.maxHp;
@@ -823,9 +823,8 @@ export function GameCanvas({
       for (let gy=-gS+gOff; gy<H; gy+=gS) { ctx.beginPath(); ctx.moveTo(0,gy); ctx.lineTo(W,gy); ctx.stroke(); }
 
       // ── Draw the Prison Guard (behind his own rings) ──
-      if (boss && isGuard) {
-        const spr = guardSprites[guardFrame(frameCount.current)];
-        ctx.drawImage(spr, Math.round(boss.x - spr.width / 2), Math.round(boss.y - spr.height / 2));
+      if (boss && guardSprites) {
+        drawGuardMoving(ctx, guardSprites, { x: boss.x, y: boss.y, height: guardH, tick: frameCount.current, beat: beatPosRef.current, moves: guardMoves });
         const warn = (beatPosRef.current % RING_BEATS) - (RING_BEATS - RING_WARN_BEATS);
         if (warn > 0) {
           const t = warn / RING_WARN_BEATS, dome = guardDome(1, boss.x, boss.y, guardH);
