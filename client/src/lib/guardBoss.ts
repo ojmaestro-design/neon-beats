@@ -4,6 +4,8 @@
  * even and symmetrical (about x = 540) in the game's own style, at his request.
  * Drawn in a 1080 x 1600 space; drawGuard scales it.
  */
+import { drawNeoChip } from "@/lib/neoChip";
+
 type Pt = [number, number];
 export type GuardColours = { line: string; dark: string; panel: string; alarm: string; shock: string; chip: string; eye: string };
 
@@ -26,6 +28,7 @@ export function drawGuard(
   { x: number; y: number; height: number; frame?: number; colours?: GuardColours },
 ) {
   const c = colours, k = height / 1600;
+  const GLOW = k / 0.64; // canvas glow ignores scaling, so shrink it with the boss
   const flick = 0.8 + Math.sin(frame * 0.35) * 0.2;
 
   ctx.save();
@@ -35,7 +38,7 @@ export function drawGuard(
   // ── Drawing tools ──
   const inkPath = (p: Path2D, stroke: string | null, fill: string | CanvasGradient | null, lw: number) => {
     if (fill) { ctx.shadowBlur = 0; ctx.fillStyle = fill; ctx.fill(p); }
-    if (stroke) { ctx.shadowColor = stroke; ctx.shadowBlur = 16; ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(p); }
+    if (stroke) { ctx.shadowColor = stroke; ctx.shadowBlur = 16 * GLOW; ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(p); }
   };
   const path = (pts: Pt[], close = true) => {
     const p = new Path2D(); pts.forEach(([a, b], i) => i ? p.lineTo(a, b) : p.moveTo(a, b)); if (close) p.closePath(); return p;
@@ -156,11 +159,7 @@ export function drawGuard(
     badge(540, 388, 104, 86); burst(540, 436, 28, c.shock);
     badge(540, 706, 158, 164); burst(540, 788, 54, c.shock);
     oval(540, 590, 104, 96, c.chip, "#04202A", 8); // glass dome with the recharge chip inside
-    lively(() => {
-      box(506, 556, 68, 68, 10, c.chip, c.chip + "44", 6);
-      for (const d of [-20, 0, 20]) { line([[540 + d, 556], [540 + d, 540]], c.chip, 5); line([[540 + d, 624], [540 + d, 640]], c.chip, 5); }
-      line([[524, 608], [524, 572], [556, 608], [556, 572]], c.chip, 7);
-    });
+    drawNeoChip(ctx, { x: 540, y: 590, height: 158, glow: GLOW });
     ctx.save(); ctx.globalAlpha = 0.5; curve("M 464 556 C 474 528 496 512 520 508", "#FFFFFF"); ctx.restore();
 
     // Glass dome with the guard inside, wearing his hat
@@ -230,9 +229,15 @@ export function drawGuard(
     oval(540, 590, 112, 102, c.chip, "#04202A", 10); oval(540, 590, 78, 72, c.chip, null, 5); // reinforced dome
     line([[540, 490], [540, 690]], c.chip, 4); line([[430, 590], [650, 590]], c.chip, 4);
     both([[478, 556], [502, 566], [500, 596], [482, 592]], c.eye, c.eye, 3);
-    poly(Array.from({ length: 6 }, (_, i): Pt => [540 + Math.sin(i * Math.PI / 3) * 34, 590 + Math.cos(i * Math.PI / 3) * 34]), c.chip, "#04202A", 6);
-    line([[528, 606], [528, 574], [552, 606], [552, 574]], c.chip, 6);
+    ctx.save(); { const p = new Path2D(); p.ellipse(540, 588, 42, 42, 0, 0, Math.PI * 2); ctx.clip(p); }
+    drawNeoChip(ctx, { x: 540, y: 588, height: 96, coreOnly: true, glow: GLOW }); ctx.restore();
+    oval(540, 588, 42, 42, c.chip, null, 6);
     line([[508, 646], [524, 638], [540, 648], [556, 638], [572, 646]], c.eye, 5);
+    // The chip dome cracked when he fell over
+    for (const crack of [
+      [[598, 506], [586, 532], [600, 550], [578, 568], [584, 590], [562, 604]], [[600, 550], [626, 560], [634, 582]],
+      [[578, 568], [556, 562], [548, 546]], [[586, 532], [566, 522]], [[584, 590], [606, 606], [604, 630]],
+    ] as Pt[][]) line(crack, "#FFFFFF", 5);
 
     // Siren: pops up in phase 2 and throws light out to both sides (decoration only)
     for (const d of [0, 1]) {
@@ -240,10 +245,10 @@ export function drawGuard(
       const g = ctx.createLinearGradient(540, 0, d ? 760 : 320, 0);
       g.addColorStop(0, c.eye + "DD"); g.addColorStop(1, c.eye + "18");
       ctx.save(); ctx.globalAlpha = 0.45 + 0.55 * Math.max(0, Math.sin(frame * 0.18 + d * Math.PI + 0.8)); // left, right, left...
-      ctx.shadowColor = c.eye; ctx.shadowBlur = 30; ctx.fillStyle = g; ctx.fill(path(d ? mirror(beam) : beam)); ctx.shadowBlur = 0;
+      ctx.shadowColor = c.eye; ctx.shadowBlur = 30 * GLOW; ctx.fillStyle = g; ctx.fill(path(d ? mirror(beam) : beam)); ctx.shadowBlur = 0;
       ctx.restore();
     }
-    // The same glass dome, now cracked, and the furious face
+    // The same glass dome, and the furious face
     glass();
     curve("M 428 330 C 424 220 470 154 540 154 C 610 154 656 220 652 330 Z", c.line, c.dark);
     both([[456, 200], [522, 240], [508, 256], [464, 246]], c.eye, c.eye, 4);
@@ -251,8 +256,31 @@ export function drawGuard(
     poly(mouth, c.line, "#FFFFFF", 5);
     ctx.save(); ctx.clip(path(mouth)); for (let tx = 460; tx <= 620; tx += 16) line([[tx, 262], [tx, 326]], c.line, 4); ctx.restore();
     shine();
-    line([[640, 128], [648, 166], [634, 188], [660, 214], [652, 246]], "#FFFFFF", 4); line([[634, 188], [612, 196]], "#FFFFFF", 4);
     siren(true);
   }
   ctx.restore();
+}
+
+/** The guard lives in this level (Maximum Security). */
+export const GUARD_LEVEL_ID = 5;
+const SPRITE_FRAMES = 10, TICKS = 7; // 70 ticks: the siren and lightning loop cleanly
+
+/**
+ * The guard has far too many glowing lines to redraw 60 times a second on an
+ * iPad, so his animation is drawn once up front and then played back.
+ */
+export function makeGuardSprites(phase: 1 | 2, height: number): HTMLCanvasElement[] {
+  return Array.from({ length: SPRITE_FRAMES }, (_, i) => {
+    const cv = document.createElement("canvas");
+    cv.width = Math.ceil(height * 0.72); cv.height = Math.ceil(height * 1.04);
+    drawGuard(cv.getContext("2d")!, phase, { x: cv.width / 2, y: cv.height / 2, height, frame: i * TICKS });
+    return cv;
+  });
+}
+export const guardFrame = (tick: number) => Math.floor(tick / TICKS) % SPRITE_FRAMES;
+
+/** Centre of the chest dome on screen, for a guard drawn at x, y. */
+export function guardDome(phase: 1 | 2, x: number, y: number, height: number) {
+  const d = GUARD_DOME[phase], k = height / 1600;
+  return { x: x + (d.x - 540) * k, y: y + (d.y - 800) * k, r: d.r * k };
 }

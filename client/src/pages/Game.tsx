@@ -13,6 +13,7 @@ import { markLevelBeaten, isCharUnlocked, tryUnlockChar, getTokens, CHAR_COSTS, 
 import type { Character } from "@shared/schema";
 import { useOnlineRoom } from "@/hooks/use-online-room";
 import { HAS_SERVER } from "@/lib/localApi";
+import { GUARD_LEVEL_ID } from "@/lib/guardBoss";
 
 // ── Character → shape mapping ──────────────────────────────────────────────
 const SHAPE_MAP: Record<string, ShapeType> = {
@@ -473,7 +474,7 @@ export default function Game() {
               <p className={cn("text-xs font-bold uppercase tracking-widest mb-5",level.isBoss?"text-red-400":"text-orange-400")}>
                 {level.difficulty} · {level.bpm} BPM</p>
               <p className="text-white/25 text-sm italic mb-7 leading-relaxed">
-                {level.isBoss?"The final challenge awaits. Survive or face elimination."
+                {level.id===GUARD_LEVEL_ID?"A mechanized prison guard is blocking the way out. Dash through his siren rings!":level.isBoss?"The final challenge awaits. Survive or face elimination."
                              :"A powerful opponent stands in your way. Stay sharp."}
               </p>
               <div className="flex gap-3">

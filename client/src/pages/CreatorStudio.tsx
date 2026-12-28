@@ -25,6 +25,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import type { Level, BeatObstacle } from "@shared/schema";
 import { AudioEngine } from "@/lib/audioEngine";
+import { GUARD_LEVEL_ID } from "@/lib/guardBoss";
 import {
   DEFAULT_BOSS_VISUAL, drawBoss, loadBossVisual, storeBossVisual,
   type AngryEffect, type ArmorStyle, type BossBodyShape, type BossVisual,
@@ -1045,7 +1046,7 @@ function BossDesignPanel({ levels, queryClient, toast }: {
   queryClient: ReturnType<typeof useQueryClient>;
   toast: ReturnType<typeof useToast>["toast"];
 }) {
-  const bossLevels = levels.filter(l => l.isBoss || l.isMiniBoss);
+  const bossLevels = levels.filter(l => (l.isBoss || l.isMiniBoss) && l.id !== GUARD_LEVEL_ID); // the Prison Guard has his own artwork
   const [selectedId, setSelectedId] = useState<number | null>(bossLevels[0]?.id ?? null);
   const selected = bossLevels.find(l => l.id === selectedId) ?? null;
   const [bossTab, setBossTab] = useState<"attack" | "visual">("visual");

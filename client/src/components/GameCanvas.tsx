@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { BeatObstacle } from "@shared/schema";
 import { DEFAULT_BOSS_VISUAL, bossColour, bossRadius, drawBoss, loadBossVisual, type BossVisual } from "@/lib/bossArt";
+import { GUARD_LEVEL_ID, guardDome, guardFrame, makeGuardSprites } from "@/lib/guardBoss";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
 
 export type ShapeType = "square" | "triangle" | "pentagon" | "circle";
@@ -207,7 +208,7 @@ export function GameCanvas({
     id: number;
     type: "beam"|"pulse"|"laser";
     x:number; y:number;
-    width?:number; radius?:number; maxRadius?:number; growth?:number;
+    width?:number; radius?:number; maxRadius?:number; growth?:number; siren?:boolean;
     warning:number; duration?:number; active?:boolean;
     angle?:number; speed?:number;
   }[]>([]);
@@ -409,6 +410,16 @@ export function GameCanvas({
     beatPosRef.current = 0;
     spawnedBeats.current = new Set();
 
+    // ── Prison Guard (Maximum Security) ──
+    const isGuard = isBoss && levelId === GUARD_LEVEL_ID;
+    const guardH = Math.min(H * 0.62, W * 0.8);
+    const guardSprites = isGuard ? makeGuardSprites(1, guardH) : [];
+    const RING_BEATS = 8;      // one siren ring every 8 beats
+    const RING_WARN_BEATS = 2; // his chest lights up this long before each one
+    const RING_SPEED = 2.8;    // slower than walking pace
+    let lastRing = 0;
+    if (isGuard) { p1.current.y = H * 0.84; p2.current.y = H * 0.84; }
+
     // ── Boss init ──
     if (isBoss) {
       bossRef.current = {
@@ -465,6 +476,13 @@ export function GameCanvas({
       }
     };
 
+    // Dash the way you are pushing; if standing still, the way you last moved.
+    const dashDirection = (mx: number, my: number, pl: { vx: number; vy: number }): [number, number] => {
+      const [dx, dy] = mx || my ? [mx, my] : pl.vx || pl.vy ? [pl.vx, pl.vy] : [1, 0];
+      const len = Math.hypot(dx, dy);
+      return [dx / len, dy / len];
+    };
+
     const animate = () => {
       frameCount.current++;
       const dt = 1/60;
@@ -515,7 +533,7 @@ export function GameCanvas({
       const dashP1 = keysP1.current.has("ShiftLeft") || keysP1.current.has("ShiftRight") || touchDash.current;
       if (dashP1 && !ab.isDashing) {
         ab.isDashing = true; ab.dashTimer = DASH_FRAMES;
-        ab.dashVx = mx1 || p.vx || 1; ab.dashVy = my1 || p.vy || 0;
+        [ab.dashVx, ab.dashVy] = dashDirection(mx1, my1, p);
         p.invulnerable = Math.max(p.invulnerable, DASH_SAFE_FRAMES);
         keysP1.current.delete("ShiftLeft"); keysP1.current.delete("ShiftRight");
         if (touchDash.current) { touchDash.current = false; }
@@ -527,7 +545,7 @@ export function GameCanvas({
         const dashP2 = keysP2.current.has("Enter") || keysP2.current.has("NumpadEnter");
         if (dashP2 && !ab2r.isDashing) {
           ab2r.isDashing = true; ab2r.dashTimer = DASH_FRAMES;
-          ab2r.dashVx = mx2 || p2r.vx || 1; ab2r.dashVy = my2 || p2r.vy || 0;
+          [ab2r.dashVx, ab2r.dashVy] = dashDirection(mx2, my2, p2r);
           p2r.invulnerable = Math.max(p2r.invulnerable, DASH_SAFE_FRAMES);
           keysP2.current.delete("Enter"); keysP2.current.delete("NumpadEnter");
         }
@@ -600,7 +618,16 @@ export function GameCanvas({
 
       // ── Boss update ──
       const boss = bossRef.current;
-      if (boss && !boss.defeated) {
+      if (boss && isGuard) {
+        boss.x = W / 2 + Math.sin(frameCount.current * 0.008) * W * 0.14;
+        boss.y = guardH * 0.5 + 12 + Math.sin(frameCount.current * 0.035) * 7;
+        const ring = Math.floor(beatPosRef.current / RING_BEATS);
+        if (ring > lastRing) {
+          lastRing = ring;
+          const dome = guardDome(1, boss.x, boss.y, guardH);
+          obstacles.current.push({ id: ++obsIdCounter.current, type:"pulse", x:dome.x, y:dome.y, radius:dome.r, maxRadius:Math.hypot(W, H), growth:RING_SPEED, warning:0, siren:true });
+        }
+      } else if (boss && !boss.defeated) {
         const hpPct = boss.hp / boss.maxHp;
         const newPhase = hpPct > 0.75 ? 0 : hpPct > 0.5 ? 1 : hpPct > 0.25 ? 2 : 3;
         if (newPhase !== boss.phase) { boss.phase = newPhase; boss.expression = newPhase; }
@@ -755,7 +782,7 @@ export function GameCanvas({
       beatPosRef.current += beatsPerFrame;
       const currentBeat = Math.floor(beatPosRef.current);
 
-      const bm = beatmapRef2.current;
+      const bm = isGuard ? null : beatmapRef2.current; // the guard has his own attacks
       if (bm && bm.length > 0) {
         bm.forEach(obs => {
           if (obs.beat === currentBeat && !spawnedBeats.current.has(obs.beat)) {
@@ -794,6 +821,18 @@ export function GameCanvas({
       const gS = 60, gOff = (frameCount.current*0.5)%gS;
       for (let gx=0; gx<W; gx+=gS) { ctx.beginPath(); ctx.moveTo(gx,0); ctx.lineTo(gx,H); ctx.stroke(); }
       for (let gy=-gS+gOff; gy<H; gy+=gS) { ctx.beginPath(); ctx.moveTo(0,gy); ctx.lineTo(W,gy); ctx.stroke(); }
+
+      // ── Draw the Prison Guard (behind his own rings) ──
+      if (boss && isGuard) {
+        const spr = guardSprites[guardFrame(frameCount.current)];
+        ctx.drawImage(spr, Math.round(boss.x - spr.width / 2), Math.round(boss.y - spr.height / 2));
+        const warn = (beatPosRef.current % RING_BEATS) - (RING_BEATS - RING_WARN_BEATS);
+        if (warn > 0) {
+          const t = warn / RING_WARN_BEATS, dome = guardDome(1, boss.x, boss.y, guardH);
+          ctx.save(); ctx.strokeStyle = "#FF7AC4"; ctx.shadowColor = "#FF2D95"; ctx.shadowBlur = 24; ctx.globalAlpha = 0.25 + t * 0.75;
+          ctx.lineWidth = 3 + t * 5; ctx.beginPath(); ctx.arc(dome.x, dome.y, dome.r * (2.4 - t * 1.3), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
+      }
 
       // ── Draw & update obstacles ──
       obstacles.current = obstacles.current.filter(obs => {
@@ -836,7 +875,13 @@ export function GameCanvas({
           obs.radius! += obs.growth!;
           const alpha = 1 - obs.radius!/obs.maxRadius!;
           ctx.beginPath(); ctx.arc(obs.x,obs.y,obs.radius!,0,Math.PI*2);
-          ctx.lineWidth=6; ctx.strokeStyle=`rgba(255,0,85,${alpha})`; ctx.stroke();
+          if (obs.siren) { // alarm rings stay bright all the way out, because they can always hurt
+            // Layered lines instead of a blur: blurring a screen-sized ring is very slow.
+            ctx.shadowBlur=0;
+            for (const [w, col] of [[30,"rgba(255,45,149,0.10)"],[19,"rgba(255,45,149,0.22)"],[9,"#FF2D95"],[2.5,"#FFD1E9"]] as const) {
+              ctx.lineWidth=w; ctx.strokeStyle=col; ctx.stroke();
+            }
+          } else { ctx.lineWidth=6; ctx.strokeStyle=`rgba(255,0,85,${alpha})`; ctx.stroke(); }
           // Bolt collision
           ab.bolts = ab.bolts.filter(b => { const d=Math.hypot(b.x-obs.x,b.y-obs.y); const h=Math.abs(d-obs.radius!)<15; if(h)obs.radius=obs.maxRadius!; return !h; });
           if (playerCount===2) ab2r.bolts = ab2r.bolts.filter(b => { const d=Math.hypot(b.x-obs.x,b.y-obs.y); const h=Math.abs(d-obs.radius!)<15; if(h)obs.radius=obs.maxRadius!; return !h; });
@@ -917,7 +962,7 @@ export function GameCanvas({
 
       // ── Draw boss entity (JSAB-style character) ──
       const bossEnt = bossRef.current;
-      if (bossEnt) {
+      if (bossEnt && !isGuard) {
         const bx = bossEnt.x, by = bossEnt.y;
         const hpPct = bossEnt.hp / bossEnt.maxHp;
         // The colour only changes when angry if the boss was designed that way.
