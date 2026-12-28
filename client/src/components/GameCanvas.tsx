@@ -10,6 +10,7 @@ import {
   cameraPairs, cameraStage, CHANGE, CHIP_BEATS, domeReach, DOME_HITS, drawCameraBlasts, drawCameras, drawChipPrize, drawDomeDamage,
   drawDomeTarget, drawGlass, drawPhaseChange, FALL, guardLying, guardTilt, inCameraBeam, makeChipSprite, newCameras,
 } from "@/lib/guardCameras";
+import { drawMonitors, monitorsOn } from "@/lib/guardMonitors";
 import { currentSlams, drawSlam, makeSlamSprites, slamHits
 } from "@/lib/guardPhase2";
 import { Wind, Crosshair, Shield, Atom, Zap } from "lucide-react";
@@ -439,6 +440,8 @@ export function GameCanvas({
     let guardBeat = 0;                 // his own clock: it stops while he is on the floor
     let cams = newCameras(W / 2, H * 0.84);
     const slamSprites = isGuard ? makeSlamSprites(H) : null;
+    const monitorFeed = isGuard ? Object.assign(document.createElement("canvas"), { width: W, height: H }) : null;
+    let monitorsOpen = 0; // 0 = normal view, 1 = all seven security monitors up
     let changeAt: number | null = null; // beat the first dome broke, while he changes to phase 2
     const chipSprite = isGuard ? makeChipSprite(W, H) : null;
     let fallenAt: number | null = null; // beat the last cameras shot each other
@@ -1317,6 +1320,13 @@ export function GameCanvas({
         const lw = ctx.measureText(labelText).width;
         ctx.fillText(labelText, remote.x - lw / 2, remote.y - PLAYER_SIZE - 6);
         ctx.restore();
+      }
+
+      // ── Phase 2: the finished picture goes onto seven security monitors ──
+      if (monitorFeed) {
+        const up = guardPhase === 2 && fallenAt === null && monitorsOn(guardBeat);
+        monitorsOpen = Math.max(0, Math.min(1, monitorsOpen + (up ? 0.022 : -0.035)));
+        if (monitorsOpen > 0) drawMonitors(ctx, monitorFeed, monitorsOpen, guardBeat, frameCount.current, W, H);
       }
 
       // ── Write local state for online sync ──
